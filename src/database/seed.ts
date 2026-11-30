@@ -254,7 +254,7 @@ export const runSeed = async () => {
         title: 'Master Classes Season 01: Concept to Prototype',
         slug: 'masterclasses-season-01',
         description:
-          'Comprehensive intensive flagship masterclass: take a real two-wheeler (the Oneaxi Scooter) from initial concept to physical running prototype, mentored directly by industry designers from 2NOMADS and Classic Legend.',
+          'Comprehensive intensive flagship masterclass: take a real two-wheeler (the Oneaxi Scooter) from initial concept to physical running prototype, mentored directly by industry designers from 2NOMADS and Classic Legends.',
         duration: '16 Weeks',
         fee: 120000,
         mode: 'hybrid' as const,

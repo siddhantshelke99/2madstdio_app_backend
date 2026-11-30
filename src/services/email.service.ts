@@ -185,12 +185,12 @@ export class EmailService {
       <p><strong>Next Steps:</strong></p>
       <p>A studio mentor or admissions counselor will review your application and reach out via phone or WhatsApp within 24 hours to schedule an introductory portfolio discussion and studio tour.</p>
 
-      <p>If you have urgent questions, you can reply directly to this email or WhatsApp us at <strong>+91 91582 28037</strong>.</p>
+      <p>If you have urgent questions, you can reply directly to this email or WhatsApp us at <strong>+91 73859 33321</strong> (or call landline <strong>020-2712 8267</strong>).</p>
     </div>
     <div class="footer">
       <p style="margin: 0 0 6px 0;"><strong>2NOMADS Transportation Design Studio &amp; Academy</strong></p>
       <p style="margin: 0 0 6px 0;">MSEI, Plot No. T-153/1 Bhosari, Pune 411026, Maharashtra, India</p>
-      <p style="margin: 0;">Email: <a href="mailto:donnykoren@gmail.com">donnykoren@gmail.com</a> | Phone: +91 91582 28037</p>
+      <p style="margin: 0;">Email: <a href="mailto:donnykoren@gmail.com">donnykoren@gmail.com</a> | Phone: +91 73859 33321 | Landline: 020-2712 8267</p>
     </div>
   </div>
 </body>
@@ -328,7 +328,7 @@ export class EmailService {
     <div class="footer">
       <p style="margin: 0 0 4px 0;"><strong>2NOMADS Transportation Design Studio &amp; Academy</strong></p>
       <p style="margin: 0 0 4px 0;">Plot No. T-153/1 Bhosari, Pune 411026, Maharashtra, India</p>
-      <p style="margin: 0;">Phone: +91 91582 28037 | Email: <a href="mailto:donnykoren@gmail.com">donnykoren@gmail.com</a></p>
+      <p style="margin: 0;">Phone: +91 73859 33321 | Landline: 020-2712 8267 | Email: <a href="mailto:donnykoren@gmail.com">donnykoren@gmail.com</a></p>
     </div>
   </div>
 </body>

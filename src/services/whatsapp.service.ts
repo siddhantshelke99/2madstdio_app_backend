@@ -204,7 +204,7 @@ Thank you for applying to the *${courseTitle}* (${duration}) at 2NOMADS Academy 
 Our senior design mentors will contact you shortly to review your portfolio and schedule your studio orientation.
 
 📍 Studio: MSEI, Plot No. T-153/1 Bhosari, Pune
-📞 Direct Studio Desk: +91 91582 28037
+📞 Direct Studio Desk: +91 73859 33321 | Landline: 020-2712 8267
 🌐 Website: 2nomads.design`;
 
     return this.sendTextMessage(to, formattedText);
