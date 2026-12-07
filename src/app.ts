@@ -35,8 +35,15 @@ export const createApp = (): Application => {
     app.use(morgan(env.NODE_ENV === 'development' ? 'dev' : 'combined'));
   }
 
-  // Body parsing
-  app.use(express.json({ limit: '5mb' }));
+  // Body parsing (capture rawBody for Meta webhook signature verification)
+  app.use(
+    express.json({
+      limit: '5mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request).rawBody = buf;
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
   // Root welcome endpoint

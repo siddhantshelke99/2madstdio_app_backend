@@ -6,6 +6,7 @@ import { inquiryRoutes } from './inquiry.routes';
 import { adminRoutes } from './admin.routes';
 import { dashboardRoutes } from './dashboard.routes';
 import { communicationRoutes } from './communication.routes';
+import { webhookRoutes } from './webhook.routes';
 
 const router = Router();
 
@@ -26,5 +27,6 @@ router.use('/inquiries', inquiryRoutes);
 router.use('/admin', adminRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/communications', communicationRoutes);
+router.use('/webhooks', webhookRoutes);
 
 export const apiV1Routes = router;

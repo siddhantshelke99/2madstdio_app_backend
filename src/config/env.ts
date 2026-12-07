@@ -34,6 +34,8 @@ const envSchema = z.object({
   WHATSAPP_ACCESS_TOKEN: z.string().default(''),
   WHATSAPP_API_VERSION: z.string().default('v21.0'),
   WHATSAPP_MOCK_MODE: z.string().default('true').transform((val) => val === 'true'),
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().default(''),
+  WHATSAPP_APP_SECRET: z.string().default(''),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
