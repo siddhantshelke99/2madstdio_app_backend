@@ -16,8 +16,8 @@ const envSchema = z.object({
   JWT_SECRET: z.string().default('nomads_super_secret_jwt_key_2026_design_academy'),
   JWT_EXPIRES_IN: z.string().default('7d'),
   CORS_ORIGIN: z.string().default('*'),
-  DEFAULT_ADMIN_EMAIL: z.string().email().default('admin@2nomads.design'),
-  DEFAULT_ADMIN_PASSWORD: z.string().default('AdminPassword123!'),
+  DEFAULT_ADMIN_EMAIL: z.string().email().default('dkoren@2nomadstudio.com'),
+  DEFAULT_ADMIN_PASSWORD: z.string().default(''),
   DEFAULT_ADMIN_NAME: z.string().default('R Donshong Koren (Admin)'),
 
   // Email / SMTP Configuration
@@ -25,9 +25,9 @@ const envSchema = z.object({
   SMTP_PORT: z.string().default('587').transform((val) => parseInt(val, 10)),
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
-  SMTP_FROM: z.string().default('2NOMADS Studio & Academy <admissions@2nomads.design>'),
+  SMTP_FROM: z.string().default('2NOMADS Studio & Academy <dkoren@2nomadstudio.com>'),
   SMTP_MOCK_MODE: z.string().default('true').transform((val) => val === 'true'),
-  ADMIN_NOTIFICATION_EMAIL: z.string().default('admin@2nomads.design'),
+  ADMIN_NOTIFICATION_EMAIL: z.string().default('dk@2nomadstudio.com'),
 
   // WhatsApp Meta Cloud API Configuration
   WHATSAPP_PHONE_NUMBER_ID: z.string().default(''),

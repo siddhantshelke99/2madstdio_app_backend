@@ -1,4 +1,6 @@
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
+import { Op } from 'sequelize';
 import { sequelize } from '../config/database';
 import { Admin } from '../models/Admin';
 import { Course } from '../models/Course';
@@ -7,28 +9,95 @@ import { Inquiry } from '../models/Inquiry';
 import { CommunicationLog } from '../models/CommunicationLog';
 import { env } from '../config/env';
 
+const LEGACY_ADMIN_EMAILS = ['admin@2nomads.design', 'dkorean@2nomadstudio.com'];
+
+const resolveInitialAdminPassword = (): { password: string; generated: boolean } => {
+  const configured = env.DEFAULT_ADMIN_PASSWORD?.trim();
+  if (configured && configured !== 'CHANGE_ME_STRONG_INITIAL_PASSWORD') {
+    return { password: configured, generated: false };
+  }
+
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#';
+  let generatedPw = '2N-';
+  for (let i = 0; i < 13; i++) {
+    generatedPw += chars[crypto.randomInt(chars.length)];
+  }
+  return { password: generatedPw, generated: true };
+};
+
 export const runSeed = async () => {
   try {
     console.log('🌱 Starting database seeding...');
     await sequelize.authenticate();
 
-    // 1. Seed Super Admin
+    // 1. Seed / Migrate Super Admin (replace legacy admin@2nomads.design / typo email)
+    const targetEmail = env.DEFAULT_ADMIN_EMAIL.toLowerCase();
+    const legacyCandidates = LEGACY_ADMIN_EMAILS.filter((email) => email !== targetEmail);
     const existingAdmin = await Admin.findOne({
-      where: { email: env.DEFAULT_ADMIN_EMAIL.toLowerCase() },
+      where: { email: targetEmail },
     });
+    const legacyAdmins = legacyCandidates.length
+      ? await Admin.findAll({
+          where: { email: { [Op.in]: legacyCandidates } },
+          order: [['createdAt', 'ASC']],
+        })
+      : [];
 
-    if (!existingAdmin) {
-      const passwordHash = await bcrypt.hash(env.DEFAULT_ADMIN_PASSWORD, 10);
+    if (!existingAdmin && legacyAdmins.length > 0) {
+      const [primaryLegacy, ...extraLegacy] = legacyAdmins;
+      const { password, generated } = resolveInitialAdminPassword();
+      const passwordHash = await bcrypt.hash(password, 12);
+      await primaryLegacy.update({
+        name: env.DEFAULT_ADMIN_NAME,
+        email: targetEmail,
+        passwordHash,
+        role: 'super_admin',
+        isActive: true,
+        otp: null,
+        otpExpiresAt: null,
+        otpAttempts: 0,
+      });
+      if (extraLegacy.length > 0) {
+        await Admin.destroy({ where: { id: { [Op.in]: extraLegacy.map((a) => a.id) } } });
+      }
+      console.log(`✅ Migrated legacy admin (${primaryLegacy.email}) to Super Admin: ${targetEmail}`);
+      if (generated) {
+        console.log(`🔑 Generated initial base password for ${targetEmail}: ${password}`);
+      }
+    } else if (!existingAdmin) {
+      const { password, generated } = resolveInitialAdminPassword();
+      const passwordHash = await bcrypt.hash(password, 12);
       await Admin.create({
         name: env.DEFAULT_ADMIN_NAME,
-        email: env.DEFAULT_ADMIN_EMAIL.toLowerCase(),
+        email: targetEmail,
         passwordHash,
         role: 'super_admin',
         isActive: true,
       });
-      console.log(`✅ Super Admin created: ${env.DEFAULT_ADMIN_EMAIL}`);
+      console.log(`✅ Super Admin created: ${targetEmail}`);
+      if (generated) {
+        console.log(`🔑 Generated initial base password for ${targetEmail}: ${password}`);
+      }
     } else {
-      console.log(`ℹ️ Super Admin already exists: ${env.DEFAULT_ADMIN_EMAIL}`);
+      if (legacyAdmins.length > 0) {
+        await Admin.destroy({ where: { id: { [Op.in]: legacyAdmins.map((a) => a.id) } } });
+        console.log(`🧹 Removed ${legacyAdmins.length} legacy admin account(s).`);
+      }
+      if (process.argv.includes('--reset-admin-password')) {
+        const { password, generated } = resolveInitialAdminPassword();
+        await existingAdmin.update({
+          passwordHash: await bcrypt.hash(password, 12),
+          otp: null,
+          otpExpiresAt: null,
+          otpAttempts: 0,
+        });
+        console.log(`🔐 Reset password for existing Super Admin: ${targetEmail}`);
+        if (generated) {
+          console.log(`🔑 Generated base password for ${targetEmail}: ${password}`);
+        }
+      } else {
+        console.log(`ℹ️ Super Admin already exists: ${targetEmail}`);
+      }
     }
 
     // 2. Seed Courses (Derived from 2NOMADS Design Studio & Academy reference site)

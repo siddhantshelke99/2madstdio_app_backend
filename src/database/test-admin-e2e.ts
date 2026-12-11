@@ -1,5 +1,7 @@
+import bcrypt from 'bcryptjs';
 import { createApp } from '../app';
 import { testDbConnection } from '../config/database';
+import { Admin } from '../models/Admin';
 import http from 'http';
 
 async function runAdminE2ETest() {
@@ -11,6 +13,9 @@ async function runAdminE2ETest() {
   const app = createApp();
   const testPort = 5052;
   const server = http.createServer(app);
+  let tempAdminId = '';
+  const tempEmail = `e2e_admin_${Date.now()}@2nomadstudio.com`;
+  const tempPassword = 'E2E#BasePassword2026';
 
   await new Promise<void>((resolve) => {
     server.listen(testPort, () => resolve());
@@ -86,12 +91,21 @@ async function runAdminE2ETest() {
 
     // 4. Admin: Login
     console.log('\n[Step 4] Admin: Logging into Admin Portal...');
+    const createdTempAdmin = await Admin.create({
+      name: 'E2E Test Admin',
+      email: tempEmail,
+      passwordHash: await bcrypt.hash(tempPassword, 10),
+      role: 'super_admin',
+      isActive: true,
+    });
+    tempAdminId = createdTempAdmin.id;
+
     const loginRes = await fetch(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: 'admin@2nomads.design',
-        password: 'AdminPassword123!',
+        email: tempEmail,
+        password: tempPassword,
       }),
     });
     const loginJson: any = await loginRes.json();
@@ -269,9 +283,15 @@ async function runAdminE2ETest() {
     console.log('🎉 COMPLETE END-TO-END ADMIN WORKFLOW VERIFIED SUCCESSFULLY!');
     console.log('======================================================\n');
 
+    if (tempAdminId) {
+      await Admin.destroy({ where: { id: tempAdminId } }).catch(() => {});
+    }
     server.close();
     process.exit(0);
   } catch (err) {
+    if (tempAdminId) {
+      await Admin.destroy({ where: { id: tempAdminId } }).catch(() => {});
+    }
     console.error('❌ E2E Test Suite Failed:', err);
     server.close();
     process.exit(1);

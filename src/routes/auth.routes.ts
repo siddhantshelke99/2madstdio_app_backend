@@ -1,13 +1,30 @@
 import { Router } from 'express';
 import { authController } from '../controllers/auth.controller';
 import { validateBody } from '../middlewares/validation.middleware';
-import { loginSchema } from '../validations/auth.validation';
+import {
+  forgotPasswordSchema,
+  loginSchema,
+  resetPasswordSchema,
+  verifyOtpSchema,
+} from '../validations/auth.validation';
 import { authenticateJWT } from '../middlewares/auth.middleware';
 
 const router = Router();
 
 router.post('/login', validateBody(loginSchema), (req, res, next) => {
   authController.login(req, res, next);
+});
+
+router.post('/forgot-password', validateBody(forgotPasswordSchema), (req, res, next) => {
+  authController.forgotPassword(req, res, next);
+});
+
+router.post('/verify-otp', validateBody(verifyOtpSchema), (req, res, next) => {
+  authController.verifyOtp(req, res, next);
+});
+
+router.post('/reset-password', validateBody(resetPasswordSchema), (req, res, next) => {
+  authController.resetPassword(req, res, next);
 });
 
 router.get('/me', authenticateJWT, (req, res, next) => {

@@ -1,6 +1,9 @@
 import { AdminAttributes } from '../models/Admin';
 
-export type AuthenticatedAdmin = Omit<AdminAttributes, 'passwordHash'>;
+export type AuthenticatedAdmin = Omit<
+  AdminAttributes,
+  'passwordHash' | 'otp' | 'otpExpiresAt' | 'otpAttempts'
+>;
 
 declare global {
   namespace Express {

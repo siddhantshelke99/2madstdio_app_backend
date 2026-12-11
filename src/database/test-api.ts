@@ -1,6 +1,8 @@
+import bcrypt from 'bcryptjs';
 import { createApp } from '../app';
-import { env } from '../config/env';
 import { testDbConnection } from '../config/database';
+import { Admin } from '../models/Admin';
+import { emailService, SendEmailOptions } from '../services/email.service';
 import http from 'http';
 
 const testAllEndpoints = async () => {
@@ -19,11 +21,17 @@ const testAllEndpoints = async () => {
   let sampleCourseId = '';
   let sampleStudentId = '';
   let sampleInquiryId = '';
+  let tempAdminId = '';
+  let testFailed = false;
+  const tempAdminEmail = `test_admin_${Date.now()}@2nomadstudio.com`;
+  const tempAdminPassword = 'TestBase#Password2026';
+  const tempResetPassword = 'Updated#Password2026';
 
   const assert = (condition: boolean, msg: string) => {
     if (!condition) {
       console.error(`❌ FAIL: ${msg}`);
-      process.exit(1);
+      testFailed = true;
+      throw new Error(msg);
     } else {
       console.log(`✅ PASS: ${msg}`);
     }
@@ -82,12 +90,22 @@ const testAllEndpoints = async () => {
     assert(inqRes.status === 201 && inqData.success === true, 'POST /api/v1/inquiries returns 201');
     sampleInquiryId = inqData.data.id;
 
-    // 6. Admin Login Failure
+    // 6. Seed isolated test admin & test Login Failure
+    const tempPasswordHash = await bcrypt.hash(tempAdminPassword, 10);
+    const createdTestAdmin = await Admin.create({
+      name: 'Temp Test Admin',
+      email: tempAdminEmail,
+      passwordHash: tempPasswordHash,
+      role: 'super_admin',
+      isActive: true,
+    });
+    tempAdminId = createdTestAdmin.id;
+
     const failLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: env.DEFAULT_ADMIN_EMAIL,
+        email: tempAdminEmail,
         password: 'WrongPassword!',
       }),
     });
@@ -98,20 +116,98 @@ const testAllEndpoints = async () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: env.DEFAULT_ADMIN_EMAIL,
-        password: env.DEFAULT_ADMIN_PASSWORD,
+        email: tempAdminEmail,
+        password: tempAdminPassword,
       }),
     });
     const loginData: any = await loginRes.json();
     assert(loginRes.status === 200 && loginData.data?.token, 'POST /api/v1/auth/login succeeds and returns JWT');
+    assert(loginData.data?.admin?.otp === undefined, 'Login response does not leak otp column');
     adminToken = loginData.data.token;
+
+    // 7b. Forgot Password OTP Template, Database otp column, and Reset Password Flow
+    let capturedOtpHtml = '';
+    let capturedOtpCode = '';
+    const originalSendEmail = emailService.sendEmail.bind(emailService);
+    emailService.sendEmail = async (options: SendEmailOptions) => {
+      if (options.to === tempAdminEmail && options.subject.includes('Password Reset OTP')) {
+        capturedOtpHtml = options.html;
+        const match = options.text?.match(/\b(\d{6})\b/);
+        if (match) capturedOtpCode = match[1];
+      }
+      return originalSendEmail(options);
+    };
+
+    try {
+      const forgotRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: tempAdminEmail }),
+      });
+      const forgotData: any = await forgotRes.json();
+      assert(forgotRes.status === 200 && forgotData.success === true, 'POST /api/v1/auth/forgot-password returns 200');
+      assert(
+        /^\d{6}$/.test(capturedOtpCode) && capturedOtpHtml.includes('One-Time Verification Code (OTP)'),
+        'Forgot password renders branded OTP email template with 6-digit code'
+      );
+
+      const adminWithOtp = await Admin.findByPk(tempAdminId);
+      assert(
+        !!adminWithOtp?.otp && adminWithOtp.otp !== capturedOtpCode && !!adminWithOtp.otpExpiresAt,
+        'admins.otp column stores hashed OTP with expiration timestamp'
+      );
+
+      const badOtpRes = await fetch(`${baseUrl}/api/v1/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: tempAdminEmail, otp: '000000' }),
+      });
+      assert(badOtpRes.status === 400, 'POST /api/v1/auth/verify-otp rejects incorrect OTP with 400');
+
+      const goodOtpRes = await fetch(`${baseUrl}/api/v1/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: tempAdminEmail, otp: capturedOtpCode }),
+      });
+      assert(goodOtpRes.status === 200, 'POST /api/v1/auth/verify-otp accepts valid OTP with 200');
+
+      const resetRes = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: tempAdminEmail,
+          otp: capturedOtpCode,
+          newPassword: tempResetPassword,
+        }),
+      });
+      assert(resetRes.status === 200, 'POST /api/v1/auth/reset-password succeeds with 200');
+
+      const adminAfterReset = await Admin.findByPk(tempAdminId);
+      assert(adminAfterReset?.otp === null && adminAfterReset?.otpAttempts === 0, 'admins.otp cleared after password reset');
+
+      const oldPassRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: tempAdminEmail, password: tempAdminPassword }),
+      });
+      assert(oldPassRes.status === 401, 'Old password fails after reset');
+
+      const newPassRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: tempAdminEmail, password: tempResetPassword }),
+      });
+      assert(newPassRes.status === 200, 'Login succeeds with reset password');
+    } finally {
+      emailService.sendEmail = originalSendEmail;
+    }
 
     // 8. Auth Me (Protected)
     const meRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     const meData: any = await meRes.json();
-    assert(meRes.status === 200 && meData.data?.email === env.DEFAULT_ADMIN_EMAIL.toLowerCase(), 'GET /api/v1/auth/me returns admin data');
+    assert(meRes.status === 200 && meData.data?.email === tempAdminEmail.toLowerCase(), 'GET /api/v1/auth/me returns admin data');
 
     // Auth Me Without Token (Should 401)
     const noTokenRes = await fetch(`${baseUrl}/api/v1/auth/me`);
@@ -338,10 +434,13 @@ const testAllEndpoints = async () => {
     console.log('======================================================\n');
   } catch (error) {
     console.error('Test run failed:', error);
-    process.exit(1);
+    testFailed = true;
   } finally {
+    if (tempAdminId) {
+      await Admin.destroy({ where: { id: tempAdminId } }).catch(() => {});
+    }
     server.close();
-    process.exit(0);
+    process.exit(testFailed ? 1 : 0);
   }
 };
 
