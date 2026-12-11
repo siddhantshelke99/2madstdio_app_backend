@@ -51,18 +51,28 @@ export class EmailService {
   }
 
   private initializeTransporter(): void {
-    if (!env.SMTP_MOCK_MODE && env.SMTP_USER && env.SMTP_PASS) {
+    const hasAuth = Boolean(env.SMTP_USER && env.SMTP_PASS);
+    const isWorkspaceRelay = env.SMTP_HOST === 'smtp-relay.gmail.com';
+
+    if (!env.SMTP_MOCK_MODE && env.SMTP_HOST && (hasAuth || isWorkspaceRelay)) {
       try {
         this.transporter = nodemailer.createTransport({
           host: env.SMTP_HOST,
           port: env.SMTP_PORT,
           secure: env.SMTP_PORT === 465,
-          auth: {
-            user: env.SMTP_USER,
-            pass: env.SMTP_PASS,
-          },
+          name: '2nomadstudio.com',
+          ...(hasAuth
+            ? {
+                auth: {
+                  user: env.SMTP_USER,
+                  pass: env.SMTP_PASS,
+                },
+              }
+            : {}),
         });
-        console.log(`📧 SMTP Transporter initialized (${env.SMTP_HOST}:${env.SMTP_PORT})`);
+        console.log(
+          `📧 SMTP Transporter initialized (${env.SMTP_HOST}:${env.SMTP_PORT}, auth=${hasAuth ? 'credentials' : 'ip-relay'})`
+        );
       } catch (err) {
         console.error('Failed to initialize live SMTP transporter:', err);
         this.transporter = null;
