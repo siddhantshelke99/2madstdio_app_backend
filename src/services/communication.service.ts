@@ -3,6 +3,7 @@ import { studentRepository } from '../repositories/student.repository';
 import { inquiryRepository } from '../repositories/inquiry.repository';
 import { emailService } from './email.service';
 import { whatsappService } from './whatsapp.service';
+import { WhatsAppMessage } from '../models/WhatsAppMessage';
 import { CommunicationLog } from '../models/CommunicationLog';
 import { Student } from '../models/Student';
 import { Inquiry } from '../models/Inquiry';
@@ -253,6 +254,24 @@ export class CommunicationService {
       dispatchSuccess = waResult.success;
       messageId = waResult.messageId;
       errorMessage = waResult.error || null;
+
+      try {
+        await WhatsAppMessage.create({
+          waMessageId: waResult.messageId || null,
+          phoneNumber: whatsappService.normalizePhoneNumber(targetPhone),
+          contactName: recipientName || null,
+          direction: 'outbound',
+          messageType: 'text',
+          body: input.message,
+          isAiGenerated: false,
+          status: waResult.success ? 'sent' : 'failed',
+          errorMessage: waResult.error || null,
+          metadata: { source: 'admin_manual_followup', recipientType: input.recipientType },
+          timestamp: new Date(),
+        });
+      } catch (inboxSyncErr) {
+        console.warn('Could not mirror manual WhatsApp message to inbox:', inboxSyncErr);
+      }
     }
 
     // Record in CommunicationLog table

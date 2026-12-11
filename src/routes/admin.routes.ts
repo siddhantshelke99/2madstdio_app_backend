@@ -4,6 +4,7 @@ import { studentController } from '../controllers/student.controller';
 import { inquiryController } from '../controllers/inquiry.controller';
 import { dashboardController } from '../controllers/dashboard.controller';
 import { communicationController } from '../controllers/communication.controller';
+import { whatsappAdminRoutes } from './whatsapp-admin.routes';
 import { authenticateJWT } from '../middlewares/auth.middleware';
 import {
   validateBody,
@@ -124,5 +125,8 @@ router.get(
     communicationController.getLogs(req, res, next);
   }
 );
+
+// --- WhatsApp Hub (Bulk Campaigns, Live Inbox, Templates, AI Chatbot) ---
+router.use('/whatsapp', whatsappAdminRoutes);
 
 export const adminRoutes = router;

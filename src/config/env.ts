@@ -31,11 +31,16 @@ const envSchema = z.object({
 
   // WhatsApp Meta Cloud API Configuration
   WHATSAPP_PHONE_NUMBER_ID: z.string().default(''),
+  WHATSAPP_WABA_ID: z.string().default(''),
   WHATSAPP_ACCESS_TOKEN: z.string().default(''),
   WHATSAPP_API_VERSION: z.string().default('v21.0'),
   WHATSAPP_MOCK_MODE: z.string().default('true').transform((val) => val === 'true'),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().default(''),
   WHATSAPP_APP_SECRET: z.string().default(''),
+
+  // Optional AI Chatbot Provider Keys (can also be configured in Admin Portal)
+  GEMINI_API_KEY: z.string().default(''),
+  OPENAI_API_KEY: z.string().default(''),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

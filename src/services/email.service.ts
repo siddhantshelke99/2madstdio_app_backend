@@ -190,7 +190,7 @@ export class EmailService {
     <div class="footer">
       <p style="margin: 0 0 6px 0;"><strong>2NOMADS Transportation Design Studio &amp; Academy</strong></p>
       <p style="margin: 0 0 6px 0;">MSEI, Plot No. T-153/1 Bhosari, Pune 411026, Maharashtra, India</p>
-      <p style="margin: 0;">Email: <a href="mailto:donnykoren@gmail.com">donnykoren@gmail.com</a> | Phone: +91 73859 33321 | Landline: 020-2712 8267</p>
+      <p style="margin: 0;">Email: <a href="mailto:dkoren@2nomadstudio.com">dkoren@2nomadstudio.com</a> | Phone: +91 73859 33321 | Landline: 020-2712 8267</p>
     </div>
   </div>
 </body>
@@ -328,7 +328,7 @@ export class EmailService {
     <div class="footer">
       <p style="margin: 0 0 4px 0;"><strong>2NOMADS Transportation Design Studio &amp; Academy</strong></p>
       <p style="margin: 0 0 4px 0;">Plot No. T-153/1 Bhosari, Pune 411026, Maharashtra, India</p>
-      <p style="margin: 0;">Phone: +91 73859 33321 | Landline: 020-2712 8267 | Email: <a href="mailto:donnykoren@gmail.com">donnykoren@gmail.com</a></p>
+      <p style="margin: 0;">Phone: +91 73859 33321 | Landline: 020-2712 8267 | Email: <a href="mailto:dkoren@2nomadstudio.com">dkoren@2nomadstudio.com</a></p>
     </div>
   </div>
 </body>

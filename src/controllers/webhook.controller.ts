@@ -1,6 +1,9 @@
 import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { env } from '../config/env';
+import { whatsappBotService } from '../services/whatsapp-bot.service';
+import { whatsappCampaignService } from '../services/whatsapp-campaign.service';
+import { WaMessageType } from '../models/WhatsAppMessage';
 
 export class WebhookController {
   private safeCompare(a: string, b: string): boolean {
@@ -10,12 +13,41 @@ export class WebhookController {
     return crypto.timingSafeEqual(bufA, bufB);
   }
 
-  private verifySignature(rawBody: Buffer | undefined, signatureHeader: string | undefined, appSecret: string): boolean {
+  private verifySignature(
+    rawBody: Buffer | undefined,
+    signatureHeader: string | undefined,
+    appSecret: string
+  ): boolean {
     if (!rawBody || !signatureHeader || !signatureHeader.startsWith('sha256=')) {
       return false;
     }
     const expected = `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
     return this.safeCompare(signatureHeader, expected);
+  }
+
+  private extractIncomingText(message: any): { type: WaMessageType; body: string } {
+    const rawType = String(message?.type || 'text');
+    if (rawType === 'text') {
+      return { type: 'text', body: message?.text?.body || '' };
+    }
+    if (rawType === 'button') {
+      return { type: 'interactive', body: message?.button?.text || '[Quick Reply]' };
+    }
+    if (rawType === 'interactive') {
+      const interactiveBody =
+        message?.interactive?.button_reply?.title ||
+        message?.interactive?.list_reply?.title ||
+        '[Interactive Reply]';
+      return { type: 'interactive', body: interactiveBody };
+    }
+    if (rawType === 'image' || rawType === 'document') {
+      const caption = message?.[rawType]?.caption;
+      return {
+        type: rawType as WaMessageType,
+        body: caption ? `[${rawType.toUpperCase()}] ${caption}` : `[${rawType.toUpperCase()} attachment]`,
+      };
+    }
+    return { type: 'system', body: `[${rawType} message]` };
   }
 
   /**
@@ -60,41 +92,90 @@ export class WebhookController {
     }
 
     const payload = req.body;
+    // Acknowledge immediately so Meta webhook delivery does not time out during AI calls.
+    res.status(200).send('EVENT_RECEIVED');
+
     if (payload?.object === 'whatsapp_business_account' && Array.isArray(payload.entry)) {
-      for (const entry of payload.entry) {
-        const changes = Array.isArray(entry?.changes) ? entry.changes : [];
-        for (const change of changes) {
-          const value = change?.value;
-          if (!value) continue;
+      setImmediate(() => {
+        this.processWebhookEntries(payload.entry).catch((err) => {
+          console.error('❌ [WhatsAppWebhook] Async processing error:', err);
+        });
+      });
+    }
+  }
 
-          if (Array.isArray(value.messages)) {
-            for (const message of value.messages) {
-              console.log('📩 [WhatsAppWebhook] Incoming message:', {
-                from: message.from,
-                id: message.id,
-                type: message.type,
-                timestamp: message.timestamp,
-                text: message.text?.body,
-              });
-            }
+  private async processWebhookEntries(entries: any[]): Promise<void> {
+    for (const entry of entries) {
+      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+      for (const change of changes) {
+        const value = change?.value;
+        if (!value) continue;
+
+        const contacts = Array.isArray(value.contacts) ? value.contacts : [];
+        const contactNameMap = new Map<string, string>();
+        for (const c of contacts) {
+          if (c?.wa_id && c?.profile?.name) {
+            contactNameMap.set(String(c.wa_id), String(c.profile.name));
           }
+        }
 
-          if (Array.isArray(value.statuses)) {
-            for (const statusUpdate of value.statuses) {
-              console.log('📬 [WhatsAppWebhook] Status update:', {
-                id: statusUpdate.id,
-                status: statusUpdate.status,
-                recipientId: statusUpdate.recipient_id,
-                timestamp: statusUpdate.timestamp,
-                errors: statusUpdate.errors,
-              });
+        if (Array.isArray(value.messages)) {
+          for (const message of value.messages) {
+            const from = String(message?.from || '');
+            if (!from) continue;
+
+            const extracted = this.extractIncomingText(message);
+            if (!extracted.body) continue;
+
+            const contactName =
+              contactNameMap.get(from) || contacts?.[0]?.profile?.name || undefined;
+            const tsSeconds = Number(message?.timestamp);
+            const timestamp = Number.isFinite(tsSeconds) && tsSeconds > 0
+              ? new Date(tsSeconds * 1000)
+              : new Date();
+
+            console.log('📩 [WhatsAppWebhook] Incoming message:', {
+              from,
+              id: message.id,
+              type: extracted.type,
+              text: extracted.body.slice(0, 80),
+            });
+
+            await whatsappBotService.handleIncomingWebhookMessage({
+              waMessageId: message.id,
+              phoneNumber: from,
+              contactName,
+              messageType: extracted.type,
+              body: extracted.body,
+              timestamp,
+              rawPayload: message,
+            });
+          }
+        }
+
+        if (Array.isArray(value.statuses)) {
+          for (const statusUpdate of value.statuses) {
+            const firstErr = Array.isArray(statusUpdate?.errors) ? statusUpdate.errors[0] : null;
+            const errMsg = firstErr?.message || firstErr?.title || null;
+
+            console.log('📬 [WhatsAppWebhook] Status update:', {
+              id: statusUpdate.id,
+              status: statusUpdate.status,
+              recipientId: statusUpdate.recipient_id,
+              error: errMsg,
+            });
+
+            if (statusUpdate?.id && statusUpdate?.status) {
+              await whatsappCampaignService.syncStatusFromWebhook(
+                String(statusUpdate.id),
+                String(statusUpdate.status),
+                errMsg
+              );
             }
           }
         }
       }
     }
-
-    res.status(200).send('EVENT_RECEIVED');
   }
 }
 

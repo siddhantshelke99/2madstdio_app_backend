@@ -4,6 +4,10 @@ import { Course } from './Course';
 import { Student } from './Student';
 import { Inquiry } from './Inquiry';
 import { CommunicationLog } from './CommunicationLog';
+import { WhatsAppCampaign } from './WhatsAppCampaign';
+import { WhatsAppCampaignRecipient } from './WhatsAppCampaignRecipient';
+import { WhatsAppMessage } from './WhatsAppMessage';
+import { WhatsAppBotConfig } from './WhatsAppBotConfig';
 
 // Define Associations
 Course.hasMany(Student, {
@@ -17,6 +21,28 @@ Student.belongsTo(Course, {
   as: 'course',
 });
 
+WhatsAppCampaign.hasMany(WhatsAppCampaignRecipient, {
+  foreignKey: 'campaignId',
+  as: 'recipients',
+  onDelete: 'CASCADE',
+});
+
+WhatsAppCampaignRecipient.belongsTo(WhatsAppCampaign, {
+  foreignKey: 'campaignId',
+  as: 'campaign',
+});
+
+WhatsAppCampaign.hasMany(WhatsAppMessage, {
+  foreignKey: 'campaignId',
+  as: 'messages',
+  onDelete: 'SET NULL',
+});
+
+WhatsAppMessage.belongsTo(WhatsAppCampaign, {
+  foreignKey: 'campaignId',
+  as: 'campaign',
+});
+
 export {
   sequelize,
   Admin,
@@ -24,4 +50,8 @@ export {
   Student,
   Inquiry,
   CommunicationLog,
+  WhatsAppCampaign,
+  WhatsAppCampaignRecipient,
+  WhatsAppMessage,
+  WhatsAppBotConfig,
 };
