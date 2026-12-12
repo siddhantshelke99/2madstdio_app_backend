@@ -1,4 +1,22 @@
+import fs from 'fs';
+import path from 'path';
 import { env } from '../config/env';
+
+const WHATSAPP_ASSETS_DIR = path.resolve(__dirname, '../../assets/whatsapp');
+const FRONTEND_WHATSAPP_ASSETS_DIR = path.resolve(
+  __dirname,
+  '../../../frontend/public/images/whatsapp'
+);
+const BUNDLED_IMAGE_FILES: Record<string, string> = {
+  '2nomad_crismistmas.png': path.join(WHATSAPP_ASSETS_DIR, '2nomad_crismistmas.png'),
+  '2nomad_newyear.png': path.join(WHATSAPP_ASSETS_DIR, '2nomad_newyear.png'),
+};
+const BUNDLED_TEMPLATE_IMAGE_MAP: Record<string, string> = {
+  nomads_christmas_greetings: BUNDLED_IMAGE_FILES['2nomad_crismistmas.png'],
+  nomads_new_year_greetings: BUNDLED_IMAGE_FILES['2nomad_newyear.png'],
+};
+
+const TEMPLATE_CACHE_TTL_MS = 60 * 1000;
 
 export interface SendWhatsAppResult {
   success: boolean;
@@ -8,11 +26,33 @@ export interface SendWhatsAppResult {
 
 export interface WhatsAppTemplateComponent {
   type: 'header' | 'body' | 'button';
+  sub_type?: 'url' | 'quick_reply';
+  index?: string;
   parameters: Array<{
     type: 'text' | 'currency' | 'date_time' | 'image' | 'document';
+    parameter_name?: string;
     text?: string;
     [key: string]: any;
   }>;
+}
+
+export interface MetaTemplateComponentRecord {
+  type: string;
+  format?: string;
+  text?: string;
+  example?: Record<string, any>;
+  buttons?: Array<{ type: string; text: string; url?: string; example?: string[] }>;
+}
+
+export interface MetaTemplateRecord {
+  id: string;
+  name: string;
+  status: string;
+  category: string;
+  language: string;
+  parameter_format?: 'POSITIONAL' | 'NAMED' | string;
+  components?: MetaTemplateComponentRecord[];
+  rejected_reason?: string;
 }
 
 export interface MetaTemplateComponentInput {
@@ -42,7 +82,228 @@ export interface MetaGraphResult<T = any> {
   error?: string;
 }
 
+export interface SendTemplateOptions {
+  headerImageUrl?: string;
+  headerMediaId?: string;
+  headerTextParams?: string[];
+  buttonUrlParams?: string[];
+}
+
+interface ExtractedBodyPlaceholders {
+  format: 'POSITIONAL' | 'NAMED';
+  names: string[];
+  count: number;
+}
+
+/**
+ * Sanitize template text parameter values to satisfy Meta Cloud API rules
+ * (no newlines, tabs, or 5+ consecutive spaces).
+ */
+export function sanitizeTemplateParam(value: unknown): string {
+  return String(value ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/ {5,}/g, '    ')
+    .trim();
+}
+
+/**
+ * Inspect a Meta template's BODY component to determine positional vs named variable expectations.
+ */
+export function extractBodyPlaceholders(
+  template?: Pick<MetaTemplateRecord, 'parameter_format' | 'components'> | null
+): ExtractedBodyPlaceholders {
+  const bodyComp = template?.components?.find((c) => c.type === 'BODY');
+  const bodyText = bodyComp?.text || '';
+  const tokens = Array.from(bodyText.matchAll(/\{\{([^{}]+)\}\}/g)).map((m) => m[1].trim());
+  const hasNonNumeric = tokens.some((t) => !/^\d+$/.test(t));
+  const isNamed = template?.parameter_format === 'NAMED' || hasNonNumeric;
+
+  if (isNamed) {
+    const uniqueNames: string[] = [];
+    for (const token of tokens) {
+      if (token && !uniqueNames.includes(token)) {
+        uniqueNames.push(token);
+      }
+    }
+    if (uniqueNames.length === 0 && Array.isArray(bodyComp?.example?.['body_text_named_params'])) {
+      for (const entry of bodyComp.example['body_text_named_params']) {
+        if (entry?.param_name && !uniqueNames.includes(entry.param_name)) {
+          uniqueNames.push(String(entry.param_name));
+        }
+      }
+    }
+    return { format: 'NAMED', names: uniqueNames, count: uniqueNames.length };
+  }
+
+  const maxIndex = tokens.reduce((max, token) => {
+    const num = parseInt(token, 10);
+    return Number.isFinite(num) ? Math.max(max, num) : max;
+  }, 0);
+
+  return {
+    format: 'POSITIONAL',
+    names: Array.from({ length: maxIndex }, (_, i) => String(i + 1)),
+    count: maxIndex,
+  };
+}
+
+/**
+ * Build validated Meta template components matching the template's exact header, body, and button schema.
+ */
+export function buildTemplateComponents(
+  templateName: string,
+  template: MetaTemplateRecord | null,
+  parameters: string[] = [],
+  headerImage?: { id?: string; link?: string },
+  options?: Pick<SendTemplateOptions, 'headerTextParams' | 'buttonUrlParams'>
+): { components: WhatsAppTemplateComponent[]; error?: string } {
+  const components: WhatsAppTemplateComponent[] = [];
+  const headerComp = template?.components?.find((c) => c.type === 'HEADER');
+
+  if (template) {
+    const headerFormat = (headerComp?.format || '').toUpperCase();
+
+    if (headerFormat === 'IMAGE') {
+      let resolvedImage = headerImage;
+      if (!resolvedImage) {
+        const exampleHandle = headerComp?.example?.['header_handle']?.[0];
+        if (typeof exampleHandle === 'string' && /^https:\/\//i.test(exampleHandle)) {
+          resolvedImage = { link: exampleHandle };
+        }
+      }
+      if (!resolvedImage) {
+        return {
+          components: [],
+          error: `Template "${templateName}" has an Image Header and requires a header image URL.`,
+        };
+      }
+      components.push({
+        type: 'header',
+        parameters: [{ type: 'image', image: resolvedImage }],
+      });
+    } else if (headerFormat === 'VIDEO' || headerFormat === 'DOCUMENT') {
+      return {
+        components: [],
+        error: `Template "${templateName}" requires a ${headerFormat.toLowerCase()} header, which is not yet supported for sending here.`,
+      };
+    } else if (headerFormat === 'TEXT' && headerComp?.text) {
+      const headerTokens = Array.from(headerComp.text.matchAll(/\{\{([^{}]+)\}\}/g)).map((m) =>
+        m[1].trim()
+      );
+      if (headerTokens.length > 0) {
+        const headerIsNamed =
+          template.parameter_format === 'NAMED' || headerTokens.some((t) => !/^\d+$/.test(t));
+        const uniqueHeaderNames = headerIsNamed
+          ? Array.from(new Set(headerTokens))
+          : Array.from(
+              {
+                length: headerTokens.reduce(
+                  (max, t) => Math.max(max, parseInt(t, 10) || 0),
+                  0
+                ),
+              },
+              (_, i) => String(i + 1)
+            );
+        const rawHeaderVals =
+          options?.headerTextParams && options.headerTextParams.length > 0
+            ? options.headerTextParams
+            : headerIsNamed && Array.isArray(headerComp.example?.['header_text_named_params'])
+              ? uniqueHeaderNames.map(
+                  (name) =>
+                    headerComp.example?.['header_text_named_params']?.find(
+                      (p: any) => p?.param_name === name
+                    )?.example || ''
+                )
+              : Array.isArray(headerComp.example?.['header_text'])
+                ? headerComp.example['header_text']
+                : [];
+        const sanitizedHeader = uniqueHeaderNames.map((_, idx) =>
+          sanitizeTemplateParam(rawHeaderVals[idx])
+        );
+        if (sanitizedHeader.some((v) => !v)) {
+          return {
+            components: [],
+            error: `Template "${templateName}" has dynamic variable(s) in its text header that are missing values.`,
+          };
+        }
+        components.push({
+          type: 'header',
+          parameters: sanitizedHeader.map((val, idx) =>
+            headerIsNamed
+              ? { type: 'text', parameter_name: uniqueHeaderNames[idx], text: val }
+              : { type: 'text', text: val }
+          ),
+        });
+      }
+    }
+
+    const bodySpec = extractBodyPlaceholders(template);
+    if (bodySpec.count > 0) {
+      const sanitizedParams = parameters.slice(0, bodySpec.count).map(sanitizeTemplateParam);
+      if (sanitizedParams.length < bodySpec.count || sanitizedParams.some((v) => !v)) {
+        return {
+          components: [],
+          error: `Template "${templateName}" expects ${bodySpec.count} non-empty body parameter(s) (${bodySpec.names.join(', ')}).`,
+        };
+      }
+      components.push({
+        type: 'body',
+        parameters: sanitizedParams.map((val, idx) =>
+          bodySpec.format === 'NAMED'
+            ? { type: 'text', parameter_name: bodySpec.names[idx], text: val }
+            : { type: 'text', text: val }
+        ),
+      });
+    }
+
+    const buttonsComp = template.components?.find((c) => c.type === 'BUTTONS');
+    if (Array.isArray(buttonsComp?.buttons)) {
+      let dynamicBtnIdx = 0;
+      for (let i = 0; i < buttonsComp.buttons.length; i += 1) {
+        const btn = buttonsComp.buttons[i];
+        if (btn.type === 'URL' && btn.url && /\{\{[^}]+\}\}/.test(btn.url)) {
+          const val = sanitizeTemplateParam(
+            options?.buttonUrlParams?.[dynamicBtnIdx] ?? btn.example?.[0] ?? ''
+          );
+          if (!val) {
+            return {
+              components: [],
+              error: `Template "${templateName}" has a dynamic URL button parameter that is missing a value.`,
+            };
+          }
+          components.push({
+            type: 'button',
+            sub_type: 'url',
+            index: String(i),
+            parameters: [{ type: 'text', text: val }],
+          });
+          dynamicBtnIdx += 1;
+        }
+      }
+    }
+
+    return { components };
+  }
+
+  if (headerImage) {
+    components.push({
+      type: 'header',
+      parameters: [{ type: 'image', image: headerImage }],
+    });
+  }
+  const cleanParams = parameters.map(sanitizeTemplateParam).filter(Boolean);
+  if (cleanParams.length > 0) {
+    components.push({
+      type: 'body',
+      parameters: cleanParams.map((text) => ({ type: 'text', text })),
+    });
+  }
+  return { components };
+}
+
 export class WhatsAppService {
+  private mediaIdCache = new Map<string, { id: string; expiresAt: number }>();
+  private templateCache: { templates: MetaTemplateRecord[]; expiresAt: number } | null = null;
   /**
    * Normalize phone numbers to E.164 digits (defaults 10-digit Indian numbers to +91).
    */
@@ -68,6 +329,13 @@ export class WhatsAppService {
       !env.WHATSAPP_PHONE_NUMBER_ID ||
       !env.WHATSAPP_ACCESS_TOKEN
     );
+  }
+
+  private detectImageMimeType(filePath: string): string {
+    const ext = path.extname(filePath).toLowerCase();
+    if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+    if (ext === '.webp') return 'image/webp';
+    return 'image/png';
   }
 
   /**
@@ -161,33 +429,280 @@ export class WhatsAppService {
   }
 
   /**
+   * Upload a local image asset to Meta WhatsApp Cloud Media API and cache the returned media ID.
+   */
+  async uploadMediaFile(filePath: string, mimeType?: string): Promise<MetaGraphResult<{ id: string }>> {
+    if (!fs.existsSync(filePath)) {
+      return { ok: false, status: 404, error: `Media asset not found: ${path.basename(filePath)}` };
+    }
+
+    const resolvedMimeType = mimeType || this.detectImageMimeType(filePath);
+
+    if (this.isMockMode()) {
+      return { ok: true, status: 200, data: { id: `mock_media_${path.basename(filePath)}` } };
+    }
+
+    const cached = this.mediaIdCache.get(filePath);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { ok: true, status: 200, data: { id: cached.id } };
+    }
+
+    if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) {
+      return { ok: false, status: 400, error: 'WhatsApp API credentials are not configured' };
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
+
+    try {
+      const buffer = await fs.promises.readFile(filePath);
+      const form = new FormData();
+      form.append('messaging_product', 'whatsapp');
+      form.append('type', resolvedMimeType);
+      form.append('file', new Blob([buffer], { type: resolvedMimeType }), path.basename(filePath));
+
+      const url = `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${env.WHATSAPP_PHONE_NUMBER_ID}/media`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`,
+        },
+        body: form,
+        signal: controller.signal,
+      });
+
+      const data: any = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.id) {
+        const errorMsg =
+          data?.error?.error_user_msg ||
+          data?.error?.message ||
+          `HTTP ${response.status} uploading media to Meta`;
+        return { ok: false, status: response.status, data, error: errorMsg };
+      }
+
+      // Cache for 12 hours (Meta media IDs remain valid up to 30 days)
+      this.mediaIdCache.set(filePath, {
+        id: String(data.id),
+        expiresAt: Date.now() + 12 * 60 * 60 * 1000,
+      });
+
+      return { ok: true, status: response.status, data: { id: String(data.id) } };
+    } catch (error: any) {
+      return {
+        ok: false,
+        status: 500,
+        error: error?.name === 'AbortError' ? 'Meta media upload timed out' : error.message,
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private findExistingAssetPath(filename: string): string | null {
+    if (!filename || !/^[a-zA-Z0-9._-]+\.(png|jpe?g|webp)$/i.test(filename)) {
+      return null;
+    }
+    const candidates = [
+      BUNDLED_IMAGE_FILES[filename],
+      path.join(WHATSAPP_ASSETS_DIR, filename),
+      path.join(FRONTEND_WHATSAPP_ASSETS_DIR, filename),
+    ].filter(Boolean);
+
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  private resolveBundledFileFromUrl(rawUrl: string): string | null {
+    const clean = rawUrl.split('?')[0].split('#')[0].trim();
+    const base = path.basename(clean);
+    if (base && BUNDLED_IMAGE_FILES[base]) {
+      return this.findExistingAssetPath(base) || BUNDLED_IMAGE_FILES[base];
+    }
+    if (
+      clean.startsWith('/images/whatsapp/') ||
+      /^https:\/\/(?:www\.)?2nomadstudio\.com\/images\/whatsapp\//i.test(clean)
+    ) {
+      return this.findExistingAssetPath(base);
+    }
+    return null;
+  }
+
+  private async resolveTemplateHeaderImage(
+    templateName: string,
+    options?: SendTemplateOptions
+  ): Promise<{ image?: { id?: string; link?: string }; error?: string }> {
+    if (options?.headerMediaId) {
+      return { image: { id: options.headerMediaId } };
+    }
+
+    const rawUrl = options?.headerImageUrl?.trim();
+    if (rawUrl) {
+      const bundledFile = this.resolveBundledFileFromUrl(rawUrl);
+      if (bundledFile) {
+        const uploaded = await this.uploadMediaFile(bundledFile);
+        if (!uploaded.ok || !uploaded.data?.id) {
+          return { error: uploaded.error || 'Failed to upload bundled header image to Meta' };
+        }
+        return { image: { id: uploaded.data.id } };
+      }
+
+      if (/^https:\/\//i.test(rawUrl)) {
+        return { image: { link: rawUrl } };
+      }
+
+      return {
+        error: 'Header image URL must be a valid HTTPS link or one of the bundled studio assets.',
+      };
+    }
+
+    const defaultBundled = BUNDLED_TEMPLATE_IMAGE_MAP[templateName];
+    if (defaultBundled) {
+      const existing =
+        this.findExistingAssetPath(path.basename(defaultBundled)) || defaultBundled;
+      const uploaded = await this.uploadMediaFile(existing);
+      if (!uploaded.ok || !uploaded.data?.id) {
+        return { error: uploaded.error || 'Failed to upload default header image to Meta' };
+      }
+      return { image: { id: uploaded.data.id } };
+    }
+
+    return {};
+  }
+
+  private async resolveTemplateMetadata(
+    templateName: string,
+    languageCode: string
+  ): Promise<{
+    template: MetaTemplateRecord | null;
+    resolvedLanguage: string;
+    error?: string;
+  }> {
+    if (this.isMockMode() || !env.WHATSAPP_WABA_ID) {
+      return { template: null, resolvedLanguage: languageCode };
+    }
+
+    const getTemplates = async (forceRefresh = false) => {
+      if (!forceRefresh && this.templateCache && this.templateCache.expiresAt > Date.now()) {
+        return { templates: this.templateCache.templates, error: undefined };
+      }
+      return this.listTemplates();
+    };
+
+    let listed = await getTemplates(false);
+    if (listed.error) {
+      return { template: null, resolvedLanguage: languageCode };
+    }
+
+    const matchTemplates = (list: MetaTemplateRecord[]) => list.filter((t) => t.name === templateName);
+    let matches = matchTemplates(listed.templates);
+
+    if (matches.length === 0) {
+      listed = await getTemplates(true);
+      if (listed.error) {
+        return { template: null, resolvedLanguage: languageCode };
+      }
+      matches = matchTemplates(listed.templates);
+    }
+
+    if (matches.length === 0) {
+      return {
+        template: null,
+        resolvedLanguage: languageCode,
+        error: `Template "${templateName}" does not exist in Meta WhatsApp Manager yet.`,
+      };
+    }
+
+    const exact = matches.find((t) => t.language === languageCode);
+    const approvedMatches = matches.filter((t) => t.status === 'APPROVED');
+    const langBase = languageCode.split('_')[0].toLowerCase();
+    const sameLocaleApproved = approvedMatches.find(
+      (t) => t.language.split('_')[0].toLowerCase() === langBase
+    );
+
+    if (exact && exact.status === 'APPROVED') {
+      return { template: exact, resolvedLanguage: exact.language };
+    }
+    if (sameLocaleApproved) {
+      return { template: sameLocaleApproved, resolvedLanguage: sameLocaleApproved.language };
+    }
+    if (approvedMatches.length === 1) {
+      return { template: approvedMatches[0], resolvedLanguage: approvedMatches[0].language };
+    }
+    if (approvedMatches.length > 1) {
+      const available = approvedMatches.map((t) => t.language).join(', ');
+      return {
+        template: approvedMatches[0],
+        resolvedLanguage: languageCode,
+        error: `Template "${templateName}" does not exist in "${languageCode}". Available approved languages: ${available}.`,
+      };
+    }
+
+    const pendingOrRejected = exact || matches[0];
+    return {
+      template: pendingOrRejected,
+      resolvedLanguage: pendingOrRejected.language || languageCode,
+      error: `Template "${templateName}" is currently ${pendingOrRejected.status} on Meta and cannot be sent until approved.`,
+    };
+  }
+
+  /**
    * Send a pre-approved Meta WhatsApp template message.
    */
   async sendTemplateMessage(
     to: string,
     templateName: string,
     parameters: string[] = [],
-    languageCode = 'en'
+    languageCode = 'en',
+    options?: SendTemplateOptions
   ): Promise<SendWhatsAppResult> {
     const formattedPhone = this.formatPhoneNumber(to);
-
-    const components: WhatsAppTemplateComponent[] = [];
-    if (parameters.length > 0) {
-      components.push({
-        type: 'body',
-        parameters: parameters.map((param) => ({
-          type: 'text',
-          text: param,
-        })),
-      });
+    const metaLookup = await this.resolveTemplateMetadata(templateName, languageCode);
+    if (metaLookup.error) {
+      return { success: false, error: metaLookup.error };
     }
+
+    const resolvedLanguage = metaLookup.resolvedLanguage || languageCode;
+    const headerComp = metaLookup.template?.components?.find((c) => c.type === 'HEADER');
+    const needsImageHeader = metaLookup.template
+      ? (headerComp?.format || '').toUpperCase() === 'IMAGE'
+      : Boolean(
+          options?.headerMediaId ||
+            options?.headerImageUrl?.trim() ||
+            BUNDLED_TEMPLATE_IMAGE_MAP[templateName]
+        );
+
+    const headerResolution = needsImageHeader
+      ? await this.resolveTemplateHeaderImage(templateName, options)
+      : {};
+    if (headerResolution.error) {
+      return { success: false, error: headerResolution.error };
+    }
+
+    const built = buildTemplateComponents(
+      templateName,
+      metaLookup.template,
+      parameters,
+      headerResolution.image,
+      options
+    );
+    if (built.error) {
+      return { success: false, error: built.error };
+    }
+    const components = built.components;
 
     if (this.isMockMode()) {
       const mockId = `mock_wamid_template_${Date.now()}_${Math.random().toString(36).substring(7)}`;
       console.log('\n-----------------------------------------------------------');
       console.log('💬 [WhatsAppService:MOCK] Simulated WhatsApp Template Dispatch');
       console.log(`   To:         +${formattedPhone} (original: ${to})`);
-      console.log(`   Template:   ${templateName} (${languageCode})`);
+      console.log(`   Template:   ${templateName} (${resolvedLanguage})`);
+      if (headerResolution.image) {
+        console.log(`   Header Img: ${JSON.stringify(headerResolution.image)}`);
+      }
       console.log(`   Parameters: ${JSON.stringify(parameters)}`);
       console.log(`   WAMID:      ${mockId}`);
       console.log('-----------------------------------------------------------');
@@ -204,7 +719,7 @@ export class WhatsAppService {
         template: {
           name: templateName,
           language: {
-            code: languageCode,
+            code: resolvedLanguage,
           },
           ...(components.length > 0 ? { components } : {}),
         },
@@ -303,7 +818,7 @@ Our senior design mentors will contact you shortly to review your portfolio and 
   /**
    * Sync WhatsApp message templates from Meta Business Account (WABA).
    */
-  async listTemplates(): Promise<{ templates: any[]; error?: string }> {
+  async listTemplates(): Promise<{ templates: MetaTemplateRecord[]; error?: string }> {
     if (this.isMockMode() || !env.WHATSAPP_WABA_ID) {
       return {
         templates: [],
@@ -314,14 +829,16 @@ Our senior design mentors will contact you shortly to review your portfolio and 
     }
 
     const result = await this.callMetaGraphApi(
-      `${env.WHATSAPP_WABA_ID}/message_templates?fields=id,name,status,category,language,components,rejected_reason&limit=100`
+      `${env.WHATSAPP_WABA_ID}/message_templates?fields=id,name,status,category,language,parameter_format,components,rejected_reason&limit=100`
     );
 
     if (!result.ok) {
       return { templates: [], error: result.error };
     }
 
-    return { templates: Array.isArray(result.data?.data) ? result.data.data : [] };
+    const templates: MetaTemplateRecord[] = Array.isArray(result.data?.data) ? result.data.data : [];
+    this.templateCache = { templates, expiresAt: Date.now() + TEMPLATE_CACHE_TTL_MS };
+    return { templates };
   }
 
   /**
@@ -339,6 +856,7 @@ Our senior design mentors will contact you shortly to review your portfolio and 
       };
     }
 
+    this.templateCache = null;
     return this.callMetaGraphApi(`${env.WHATSAPP_WABA_ID}/message_templates`, {
       method: 'POST',
       body: {
@@ -361,6 +879,7 @@ Our senior design mentors will contact you shortly to review your portfolio and 
       return { ok: true, status: 200, data: { success: true } };
     }
 
+    this.templateCache = null;
     const encodedName = encodeURIComponent(templateName);
     return this.callMetaGraphApi(`${env.WHATSAPP_WABA_ID}/message_templates?name=${encodedName}`, {
       method: 'DELETE',

@@ -20,6 +20,7 @@ export const createCampaignSchema = audiencePreviewSchema.extend({
   templateName: z.string().trim().optional(),
   languageCode: z.string().trim().default('en'),
   templateParams: z.array(z.string()).default([]),
+  headerImageUrl: z.string().trim().optional(),
   messageBody: z.string().trim().optional(),
   launchNow: z.boolean().default(true),
 });
@@ -30,6 +31,7 @@ export const sendConversationReplySchema = z.object({
   templateName: z.string().trim().optional(),
   languageCode: z.string().trim().default('en'),
   templateParams: z.array(z.string()).default([]),
+  headerImageUrl: z.string().trim().optional(),
   contactName: z.string().trim().optional(),
 });
 
@@ -40,6 +42,7 @@ export const quickTestSendSchema = z.object({
   templateName: z.string().trim().optional(),
   languageCode: z.string().trim().default('en'),
   templateParams: z.array(z.string()).default([]),
+  headerImageUrl: z.string().trim().optional(),
 });
 
 export const updateBotConfigSchema = z.object({

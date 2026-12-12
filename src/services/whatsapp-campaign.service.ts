@@ -45,6 +45,7 @@ export interface CreateCampaignInput extends AudiencePreviewInput {
   templateName?: string;
   languageCode?: string;
   templateParams?: string[];
+  headerImageUrl?: string;
   messageBody?: string;
   launchNow?: boolean;
 }
@@ -215,7 +216,10 @@ export class WhatsAppCampaignService {
           name: input.name,
           description: input.description || null,
           audienceSource: input.audienceSource,
-          audienceFilters: input.audienceFilters || {},
+          audienceFilters: {
+            ...(input.audienceFilters || {}),
+            ...(input.headerImageUrl ? { headerImageUrl: input.headerImageUrl } : {}),
+          },
           messageMode: input.messageMode,
           templateName: input.templateName || null,
           languageCode: input.languageCode || 'en',
@@ -309,6 +313,10 @@ export class WhatsAppCampaignService {
       try {
         let sendResult;
         let renderedBody = '';
+        const headerImageUrl =
+          typeof campaign.audienceFilters?.headerImageUrl === 'string'
+            ? campaign.audienceFilters.headerImageUrl
+            : undefined;
 
         if (campaign.messageMode === 'template') {
           const params = Array.isArray(recipient.resolvedParams) ? recipient.resolvedParams : [];
@@ -316,7 +324,8 @@ export class WhatsAppCampaignService {
             recipient.phoneNumber,
             campaign.templateName!,
             params,
-            campaign.languageCode || 'en'
+            campaign.languageCode || 'en',
+            { headerImageUrl }
           );
           renderedBody = campaign.messageBody
             ? this.resolveTokens(campaign.messageBody, recipient)
@@ -346,7 +355,9 @@ export class WhatsAppCampaignService {
           isAiGenerated: false,
           status: sendResult.success ? 'sent' : 'failed',
           errorMessage: sendResult.error || null,
-          metadata: { campaignName: campaign.name },
+          metadata: headerImageUrl
+            ? { campaignName: campaign.name, headerImageUrl }
+            : { campaignName: campaign.name },
           timestamp: now,
         });
       } catch (err: any) {
@@ -621,6 +632,7 @@ export class WhatsAppCampaignService {
       templateName?: string;
       languageCode?: string;
       templateParams?: string[];
+      headerImageUrl?: string;
       contactName?: string;
     }
   ): Promise<WhatsAppMessage> {
@@ -638,7 +650,8 @@ export class WhatsAppCampaignService {
         phone,
         input.templateName,
         params,
-        input.languageCode || 'en'
+        input.languageCode || 'en',
+        { headerImageUrl: input.headerImageUrl }
       );
       bodyText = `[Template: ${input.templateName}] ${params.join(' | ')}`.trim();
     } else {
@@ -660,6 +673,7 @@ export class WhatsAppCampaignService {
       isAiGenerated: false,
       status: sendRes.success ? 'sent' : 'failed',
       errorMessage: sendRes.error || null,
+      metadata: input.headerImageUrl ? { headerImageUrl: input.headerImageUrl } : {},
       timestamp: new Date(),
     });
 

@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import {
+  buildTemplateComponents,
+  extractBodyPlaceholders,
+  MetaTemplateRecord,
+  sanitizeTemplateParam,
+} from '../services/whatsapp.service';
+
+const run = () => {
+  // 1. Image-header positional template (e.g. nomads_christmas_greetings)
+  const christmasTemplate: MetaTemplateRecord = {
+    id: '1',
+    name: 'nomads_christmas_greetings',
+    status: 'APPROVED',
+    category: 'MARKETING',
+    language: 'en',
+    parameter_format: 'POSITIONAL',
+    components: [
+      { type: 'HEADER', format: 'IMAGE' },
+      { type: 'BODY', text: 'Merry Christmas, {{1}}!' },
+      { type: 'FOOTER', text: '2NOMADS Studio & Academy' },
+      { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Explore', url: 'https://2nomadstudio.com/' }] },
+    ],
+  };
+
+  const missingImage = buildTemplateComponents('nomads_christmas_greetings', christmasTemplate, ['Aarav']);
+  assert.ok(missingImage.error?.includes('requires a header image URL'));
+
+  const validImagePayload = buildTemplateComponents(
+    'nomads_christmas_greetings',
+    christmasTemplate,
+    ['Aarav\n\t  '],
+    { id: 'media_123' }
+  );
+  assert.equal(validImagePayload.error, undefined);
+  assert.deepEqual(validImagePayload.components, [
+    { type: 'header', parameters: [{ type: 'image', image: { id: 'media_123' } }] },
+    { type: 'body', parameters: [{ type: 'text', text: 'Aarav' }] },
+  ]);
+
+  // 2. Named parameter template created in Meta WhatsApp Manager
+  const namedTemplate: MetaTemplateRecord = {
+    id: '2',
+    name: 'nomads_workshop_invite',
+    status: 'APPROVED',
+    category: 'MARKETING',
+    language: 'en_US',
+    parameter_format: 'NAMED',
+    components: [
+      { type: 'HEADER', format: 'TEXT', text: '2NOMADS Workshop' },
+      { type: 'BODY', text: 'Hello {{customer_name}}, welcome to {{program_name}}!' },
+    ],
+  };
+
+  const extracted = extractBodyPlaceholders(namedTemplate);
+  assert.equal(extracted.format, 'NAMED');
+  assert.deepEqual(extracted.names, ['customer_name', 'program_name']);
+
+  const namedPayload = buildTemplateComponents(
+    'nomads_workshop_invite',
+    namedTemplate,
+    ['Siddhant', 'Clay Modeling']
+  );
+  assert.equal(namedPayload.error, undefined);
+  assert.deepEqual(namedPayload.components, [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', parameter_name: 'customer_name', text: 'Siddhant' },
+        { type: 'text', parameter_name: 'program_name', text: 'Clay Modeling' },
+      ],
+    },
+  ]);
+
+  // 3. Text-header template should ignore stray headerImage and enforce body param count
+  const tourTemplate: MetaTemplateRecord = {
+    id: '3',
+    name: 'nomads_studio_tour_invite',
+    status: 'APPROVED',
+    category: 'MARKETING',
+    language: 'en',
+    parameter_format: 'POSITIONAL',
+    components: [
+      { type: 'HEADER', format: 'TEXT', text: '2NOMADS Studio Walkthrough' },
+      { type: 'BODY', text: 'Hello {{1}}, visit us for {{2}}.' },
+    ],
+  };
+
+  const missingParam = buildTemplateComponents('nomads_studio_tour_invite', tourTemplate, ['Aarav']);
+  assert.ok(missingParam.error?.includes('expects 2 non-empty body parameter(s)'));
+
+  const validTour = buildTemplateComponents(
+    'nomads_studio_tour_invite',
+    tourTemplate,
+    ['Aarav', 'Season 01'],
+    { id: 'ignored_img' }
+  );
+  assert.equal(validTour.error, undefined);
+  assert.deepEqual(validTour.components, [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: 'Aarav' },
+        { type: 'text', text: 'Season 01' },
+      ],
+    },
+  ]);
+
+  // 4. Parameter sanitization removes newlines, tabs, and 5+ consecutive spaces
+  assert.equal(sanitizeTemplateParam('Hello\n\tworld     test'), 'Hello world    test');
+
+  console.log('✅ All backend WhatsApp template dispatch tests passed.');
+};
+
+run();
