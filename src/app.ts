@@ -3,27 +3,30 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import './models'; // Register all models and associations
-import { env } from './config/env';
+import { env, getAllowedCorsOrigins } from './config/env';
 import { apiV1Routes } from './routes';
 import { errorHandler } from './middlewares/error.middleware';
 import { notFoundHandler } from './middlewares/not-found.middleware';
+import { apiRateLimiter } from './middlewares/rate-limit.middleware';
 
 export const createApp = (): Application => {
   const app = express();
 
+  // Respect X-Forwarded-For from nginx reverse proxy for accurate IP rate limiting & logs
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
   // Security headers
   app.use(helmet());
 
-  // CORS configuration
-  const allowedOrigins = env.CORS_ORIGIN === '*'
-    ? '*'
-    : env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
-  
+  // CORS configuration (restricts wildcard `*` in production)
+  const allowedOrigins = getAllowedCorsOrigins();
+
   const corsOptions = {
     origin: allowedOrigins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
-    credentials: true,
+    credentials: allowedOrigins !== '*',
     optionsSuccessStatus: 204,
   };
 
@@ -38,13 +41,13 @@ export const createApp = (): Application => {
   // Body parsing (capture rawBody for Meta webhook signature verification)
   app.use(
     express.json({
-      limit: '5mb',
+      limit: '2mb',
       verify: (req, _res, buf) => {
         (req as express.Request).rawBody = buf;
       },
     })
   );
-  app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
   // Root welcome endpoint
   app.get('/', (_req, res) => {
@@ -56,8 +59,8 @@ export const createApp = (): Application => {
     });
   });
 
-  // Mount API v1
-  app.use('/api/v1', apiV1Routes);
+  // Mount API v1 with baseline IP rate limiting
+  app.use('/api/v1', apiRateLimiter, apiV1Routes);
 
   // Unhandled routes
   app.use(notFoundHandler);

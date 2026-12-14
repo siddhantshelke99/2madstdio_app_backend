@@ -8,22 +8,23 @@ import {
   verifyOtpSchema,
 } from '../validations/auth.validation';
 import { authenticateJWT } from '../middlewares/auth.middleware';
+import { authRateLimiter } from '../middlewares/rate-limit.middleware';
 
 const router = Router();
 
-router.post('/login', validateBody(loginSchema), (req, res, next) => {
+router.post('/login', authRateLimiter, validateBody(loginSchema), (req, res, next) => {
   authController.login(req, res, next);
 });
 
-router.post('/forgot-password', validateBody(forgotPasswordSchema), (req, res, next) => {
+router.post('/forgot-password', authRateLimiter, validateBody(forgotPasswordSchema), (req, res, next) => {
   authController.forgotPassword(req, res, next);
 });
 
-router.post('/verify-otp', validateBody(verifyOtpSchema), (req, res, next) => {
+router.post('/verify-otp', authRateLimiter, validateBody(verifyOtpSchema), (req, res, next) => {
   authController.verifyOtp(req, res, next);
 });
 
-router.post('/reset-password', validateBody(resetPasswordSchema), (req, res, next) => {
+router.post('/reset-password', authRateLimiter, validateBody(resetPasswordSchema), (req, res, next) => {
   authController.resetPassword(req, res, next);
 });
 

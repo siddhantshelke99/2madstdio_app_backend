@@ -1,10 +1,15 @@
 import { createApp } from './app';
-import { env } from './config/env';
+import { env, validateProductionSecurityConfig } from './config/env';
 import { testDbConnection } from './config/database';
 import './models'; // Ensure models and associations are registered
 
 const startServer = async () => {
   try {
+    const securityWarnings = validateProductionSecurityConfig();
+    for (const warning of securityWarnings) {
+      console.warn(`⚠️ [Security] ${warning}`);
+    }
+
     await testDbConnection();
 
     const app = createApp();

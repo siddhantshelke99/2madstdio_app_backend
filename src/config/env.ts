@@ -4,6 +4,9 @@ import { z } from 'zod';
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
+export const DEFAULT_JWT_SECRET = 'nomads_super_secret_jwt_key_2026_design_academy';
+const PRODUCTION_FALLBACK_ORIGINS = ['https://2nomadstudio.com', 'https://www.2nomadstudio.com'];
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.string().default('5050').transform((val) => parseInt(val, 10)),
@@ -13,7 +16,7 @@ const envSchema = z.object({
   DB_USER: z.string().default('postgres'),
   DB_PASSWORD: z.string().default('root'),
   DB_LOGGING: z.string().default('false').transform((val) => val === 'true'),
-  JWT_SECRET: z.string().default('nomads_super_secret_jwt_key_2026_design_academy'),
+  JWT_SECRET: z.string().default(DEFAULT_JWT_SECRET),
   JWT_EXPIRES_IN: z.string().default('7d'),
   CORS_ORIGIN: z.string().default('*'),
   DEFAULT_ADMIN_EMAIL: z.string().email().default('dkoren@2nomadstudio.com'),
@@ -51,3 +54,75 @@ if (!parsedEnv.success) {
 }
 
 export const env = parsedEnv.data;
+
+export type RuntimeSecurityEnv = Pick<
+  typeof env,
+  | 'NODE_ENV'
+  | 'JWT_SECRET'
+  | 'CORS_ORIGIN'
+  | 'WHATSAPP_MOCK_MODE'
+  | 'WHATSAPP_APP_SECRET'
+  | 'WHATSAPP_WEBHOOK_VERIFY_TOKEN'
+>;
+
+/**
+ * Resolve allowed CORS origins, refusing wildcard `*` when running in production.
+ */
+export function getAllowedCorsOrigins(
+  config: Pick<RuntimeSecurityEnv, 'NODE_ENV' | 'CORS_ORIGIN'> = env
+): string[] | '*' {
+  if (config.CORS_ORIGIN.trim() === '*') {
+    return config.NODE_ENV === 'production' ? [...PRODUCTION_FALLBACK_ORIGINS] : '*';
+  }
+  const parsed = config.CORS_ORIGIN.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  if (parsed.length === 0 && config.NODE_ENV === 'production') {
+    return [...PRODUCTION_FALLBACK_ORIGINS];
+  }
+  return parsed.length > 0 ? parsed : '*';
+}
+
+/**
+ * Validate production security invariants and return non-fatal warnings for startup logging.
+ */
+export function validateProductionSecurityConfig(
+  config: RuntimeSecurityEnv = env
+): string[] {
+  if (config.NODE_ENV !== 'production') {
+    return [];
+  }
+
+  if (
+    !config.JWT_SECRET ||
+    config.JWT_SECRET === DEFAULT_JWT_SECRET ||
+    config.JWT_SECRET.startsWith('YOUR_') ||
+    config.JWT_SECRET.length < 32
+  ) {
+    throw new Error(
+      'Insecure JWT_SECRET in production. Run "npm run secret:generate" and set a 32+ char JWT_SECRET in .env.'
+    );
+  }
+
+  const warnings: string[] = [];
+
+  if (config.CORS_ORIGIN.trim() === '*') {
+    warnings.push(
+      `CORS_ORIGIN is set to "*" in production; restricting allowed origins to ${PRODUCTION_FALLBACK_ORIGINS.join(', ')}.`
+    );
+  }
+
+  if (!config.WHATSAPP_MOCK_MODE && !config.WHATSAPP_APP_SECRET.trim()) {
+    warnings.push(
+      'WHATSAPP_APP_SECRET is empty in production; Meta webhook X-Hub-Signature-256 verification is disabled.'
+    );
+  }
+
+  if (!config.WHATSAPP_MOCK_MODE && config.WHATSAPP_WEBHOOK_VERIFY_TOKEN.trim().length < 16) {
+    warnings.push(
+      'WHATSAPP_WEBHOOK_VERIFY_TOKEN is missing or shorter than 16 characters.'
+    );
+  }
+
+  return warnings;
+}
