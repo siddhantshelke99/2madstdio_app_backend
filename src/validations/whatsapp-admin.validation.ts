@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+export const customRecipientSchema = z.object({
+  name: z.string().trim().max(255).optional().nullable(),
+  phone: z.string().trim().min(5, 'Phone number is required').max(64),
+});
+
 export const audiencePreviewSchema = z.object({
   audienceSource: z.enum(['students', 'inquiries', 'all_crm', 'custom_numbers']),
   audienceFilters: z
@@ -10,6 +15,7 @@ export const audiencePreviewSchema = z.object({
       inquiryStatus: z.string().optional(),
     })
     .optional(),
+  customRecipients: z.array(customRecipientSchema).max(10000).optional(),
   customNumbersText: z.string().optional(),
 });
 

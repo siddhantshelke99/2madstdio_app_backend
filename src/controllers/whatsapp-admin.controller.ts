@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { MetaTemplateComponentInput, whatsappService } from '../services/whatsapp.service';
 import { whatsappBotService } from '../services/whatsapp-bot.service';
 import { whatsappCampaignService } from '../services/whatsapp-campaign.service';
+import { activityLogService } from '../services/activity-log.service';
 import { BadRequestError } from '../utils/errors';
 
 export class WhatsAppAdminController {
@@ -28,6 +29,15 @@ export class WhatsAppAdminController {
         req.body.phoneNumber,
         req.body
       );
+
+      await activityLogService.recordFromRequest(req, {
+        action: 'create',
+        entityType: 'whatsapp_message',
+        entityId: record.id,
+        status: record.status !== 'failed' ? 'success' : 'failed',
+        summary: `WhatsApp quick test sent to +${record.phoneNumber}`,
+        metadata: { mode: req.body.mode, templateName: req.body.templateName || null, error: record.errorMessage || null },
+      });
 
       res.status(200).json({
         success: record.status !== 'failed',
@@ -100,6 +110,14 @@ export class WhatsAppAdminController {
         throw new BadRequestError(result.error || 'Meta rejected template submission');
       }
 
+      await activityLogService.recordFromRequest(req, {
+        action: 'create',
+        entityType: 'whatsapp_template',
+        entityId: name,
+        summary: `Created WhatsApp template: ${name}`,
+        metadata: { category, language },
+      });
+
       res.status(201).json({
         success: true,
         message: 'Template submitted to Meta for approval',
@@ -117,6 +135,13 @@ export class WhatsAppAdminController {
       if (!result.ok) {
         throw new BadRequestError(result.error || 'Failed to delete template on Meta');
       }
+
+      await activityLogService.recordFromRequest(req, {
+        action: 'delete',
+        entityType: 'whatsapp_template',
+        entityId: name,
+        summary: `Deleted WhatsApp template: ${name}`,
+      });
 
       res.status(200).json({
         success: true,
@@ -165,6 +190,20 @@ export class WhatsAppAdminController {
         req.body,
         req.admin?.name || req.admin?.email || 'Admin'
       );
+
+      await activityLogService.recordFromRequest(req, {
+        action: 'create',
+        entityType: 'whatsapp_campaign',
+        entityId: campaign.id,
+        summary: `Created WhatsApp campaign: ${campaign.name} (${campaign.totalRecipients} contacts)`,
+        metadata: {
+          audienceSource: campaign.audienceSource,
+          messageMode: campaign.messageMode,
+          status: campaign.status,
+          totalRecipients: campaign.totalRecipients,
+        },
+      });
+
       res.status(201).json({
         success: true,
         message:
@@ -197,6 +236,17 @@ export class WhatsAppAdminController {
         req.params.id,
         retryFailed
       );
+
+      await activityLogService.recordFromRequest(req, {
+        action: 'update',
+        entityType: 'whatsapp_campaign',
+        entityId: campaign.id,
+        summary: retryFailed
+          ? `Retried failed recipients for campaign: ${campaign.name}`
+          : `Launched WhatsApp campaign: ${campaign.name}`,
+        metadata: { retryFailed, status: campaign.status },
+      });
+
       res.status(200).json({
         success: true,
         message: retryFailed
@@ -240,6 +290,16 @@ export class WhatsAppAdminController {
         req.params.phone,
         req.body
       );
+
+      await activityLogService.recordFromRequest(req, {
+        action: 'create',
+        entityType: 'whatsapp_message',
+        entityId: message.id,
+        status: message.status !== 'failed' ? 'success' : 'failed',
+        summary: `Sent WhatsApp inbox reply to +${message.phoneNumber}`,
+        metadata: { mode: req.body.mode, templateName: req.body.templateName || null, error: message.errorMessage || null },
+      });
+
       res.status(200).json({
         success: message.status !== 'failed',
         message:
@@ -257,6 +317,15 @@ export class WhatsAppAdminController {
     try {
       const paused = Boolean(req.body?.paused);
       const pausedPhones = await whatsappBotService.setPhonePaused(req.params.phone, paused);
+
+      await activityLogService.recordFromRequest(req, {
+        action: 'update',
+        entityType: 'whatsapp_bot',
+        entityId: req.params.phone,
+        summary: `${paused ? 'Paused' : 'Resumed'} AI auto-reply for +${req.params.phone}`,
+        metadata: { paused },
+      });
+
       res.status(200).json({
         success: true,
         message: paused
@@ -284,6 +353,19 @@ export class WhatsAppAdminController {
   async updateBotConfig(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const config = await whatsappBotService.updateConfig(req.body);
+
+      await activityLogService.recordFromRequest(req, {
+        action: 'update',
+        entityType: 'whatsapp_bot',
+        entityId: config.id,
+        summary: 'Updated WhatsApp AI chatbot settings',
+        metadata: {
+          isEnabled: config.isEnabled,
+          provider: config.provider,
+          updatedFields: Object.keys(req.body || {}).filter((k) => k !== 'apiKey'),
+        },
+      });
+
       res.status(200).json({
         success: true,
         message: 'AI Chatbot settings saved',

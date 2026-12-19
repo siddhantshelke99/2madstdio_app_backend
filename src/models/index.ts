@@ -8,6 +8,7 @@ import { WhatsAppCampaign } from './WhatsAppCampaign';
 import { WhatsAppCampaignRecipient } from './WhatsAppCampaignRecipient';
 import { WhatsAppMessage } from './WhatsAppMessage';
 import { WhatsAppBotConfig } from './WhatsAppBotConfig';
+import { ActivityLog } from './ActivityLog';
 
 // Define Associations
 Course.hasMany(Student, {
@@ -54,4 +55,5 @@ export {
   WhatsAppCampaignRecipient,
   WhatsAppMessage,
   WhatsAppBotConfig,
+  ActivityLog,
 };

@@ -19,6 +19,11 @@ import { BadRequestError, NotFoundError } from '../utils/errors';
 import { whatsappBotService } from './whatsapp-bot.service';
 import { whatsappService } from './whatsapp.service';
 
+export interface CustomRecipientInput {
+  name?: string | null;
+  phone: string;
+}
+
 export interface AudiencePreviewInput {
   audienceSource: WaAudienceSource;
   audienceFilters?: {
@@ -27,11 +32,13 @@ export interface AudiencePreviewInput {
     inquiryType?: string;
     inquiryStatus?: string;
   };
+  customRecipients?: CustomRecipientInput[];
   customNumbersText?: string;
 }
 
 export interface AudienceRecipientCandidate {
   recipientName: string;
+  hasCustomName?: boolean;
   phoneNumber: string;
   sourceType: WaRecipientSourceType;
   sourceId: string | null;
@@ -62,10 +69,69 @@ const STATUS_RANK: Record<string, number> = {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+export const DEFAULT_FALLBACK_GREETING_NAME = 'Dear';
+
+const PLACEHOLDER_NAME_REGEX = /^(?:-|n\/?a|null|undefined|contact|designer|dear)$/i;
+
+/**
+ * Resolve an uploaded or CRM contact name, falling back to "Dear" when no name is present.
+ */
+export function resolveRecipientGreetingName(rawName?: string | null): {
+  displayName: string;
+  hasCustomName: boolean;
+} {
+  const cleaned = String(rawName ?? '').trim();
+  if (!cleaned || PLACEHOLDER_NAME_REGEX.test(cleaned)) {
+    return { displayName: DEFAULT_FALLBACK_GREETING_NAME, hasCustomName: false };
+  }
+  return { displayName: cleaned, hasCustomName: true };
+}
+
+/**
+ * Substitute {{name}}, {{course}}, and {{phone}} tokens, preventing "Dear Dear" when name is absent.
+ */
+export function resolveCampaignMessageTokens(
+  template: string,
+  recipient: {
+    recipientName?: string | null;
+    phoneNumber: string;
+    courseTitle?: string;
+  }
+): string {
+  const { displayName, hasCustomName } = resolveRecipientGreetingName(recipient.recipientName);
+  let output = template;
+
+  if (!hasCustomName) {
+    output = output.replace(/\bDear\s+\{\{\s*name\s*\}\}/gi, DEFAULT_FALLBACK_GREETING_NAME);
+  }
+
+  return output
+    .replace(/\{\{\s*name\s*\}\}/gi, displayName)
+    .replace(/\{\{\s*course\s*\}\}/gi, recipient.courseTitle || '2NOMADS Program')
+    .replace(/\{\{\s*phone\s*\}\}/gi, `+${recipient.phoneNumber}`);
+}
+
 /**
  * Orchestrates bulk WhatsApp campaigns, CRM audience targeting, delivery syncing, and 2-way inbox threads.
  */
 export class WhatsAppCampaignService {
+  private normalizeCustomRecipients(list: CustomRecipientInput[]): AudienceRecipientCandidate[] {
+    const candidates: AudienceRecipientCandidate[] = [];
+    for (const item of list) {
+      const phone = whatsappService.normalizePhoneNumber(item.phone || '');
+      if (phone.length < 10) continue;
+      const { displayName, hasCustomName } = resolveRecipientGreetingName(item.name);
+      candidates.push({
+        recipientName: displayName,
+        hasCustomName,
+        phoneNumber: phone,
+        sourceType: 'custom',
+        sourceId: null,
+      });
+    }
+    return candidates;
+  }
+
   private parseCustomNumbers(rawText: string): AudienceRecipientCandidate[] {
     const candidates: AudienceRecipientCandidate[] = [];
     const lines = rawText
@@ -77,11 +143,12 @@ export class WhatsAppCampaignService {
       // Support "Name, +919876543210", "Name | 9876543210", or comma-separated numbers
       const delimiterMatch = line.match(/^([^,;|]+)[,;|]\s*([+\d\s()-]{8,})$/);
       if (delimiterMatch) {
-        const name = delimiterMatch[1].trim();
         const phone = whatsappService.normalizePhoneNumber(delimiterMatch[2]);
         if (phone.length >= 10) {
+          const { displayName, hasCustomName } = resolveRecipientGreetingName(delimiterMatch[1]);
           candidates.push({
-            recipientName: name || 'Contact',
+            recipientName: displayName,
+            hasCustomName,
             phoneNumber: phone,
             sourceType: 'custom',
             sourceId: null,
@@ -95,7 +162,8 @@ export class WhatsAppCampaignService {
         const phone = whatsappService.normalizePhoneNumber(token);
         if (phone.length >= 10) {
           candidates.push({
-            recipientName: 'Contact',
+            recipientName: DEFAULT_FALLBACK_GREETING_NAME,
+            hasCustomName: false,
             phoneNumber: phone,
             sourceType: 'custom',
             sourceId: null,
@@ -171,9 +239,15 @@ export class WhatsAppCampaignService {
       }
     }
 
-    if (input.audienceSource === 'custom_numbers' && input.customNumbersText) {
-      for (const c of this.parseCustomNumbers(input.customNumbersText)) {
-        addCandidate(c);
+    if (input.audienceSource === 'custom_numbers') {
+      if (Array.isArray(input.customRecipients) && input.customRecipients.length > 0) {
+        for (const c of this.normalizeCustomRecipients(input.customRecipients)) {
+          addCandidate(c);
+        }
+      } else if (input.customNumbersText) {
+        for (const c of this.parseCustomNumbers(input.customNumbersText)) {
+          addCandidate(c);
+        }
       }
     }
 
@@ -186,10 +260,7 @@ export class WhatsAppCampaignService {
     phoneNumber: string;
     courseTitle?: string;
   }): string {
-    return template
-      .replace(/\{\{\s*name\s*\}\}/gi, recipient.recipientName || 'Designer')
-      .replace(/\{\{\s*course\s*\}\}/gi, recipient.courseTitle || '2NOMADS Program')
-      .replace(/\{\{\s*phone\s*\}\}/gi, `+${recipient.phoneNumber}`);
+    return resolveCampaignMessageTokens(template, recipient);
   }
 
   async createCampaign(

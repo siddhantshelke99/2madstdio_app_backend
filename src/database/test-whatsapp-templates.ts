@@ -5,6 +5,10 @@ import {
   MetaTemplateRecord,
   sanitizeTemplateParam,
 } from '../services/whatsapp.service';
+import {
+  resolveCampaignMessageTokens,
+  resolveRecipientGreetingName,
+} from '../services/whatsapp-campaign.service';
 
 const run = () => {
   // 1. Image-header positional template (e.g. nomads_christmas_greetings)
@@ -108,6 +112,41 @@ const run = () => {
 
   // 4. Parameter sanitization removes newlines, tabs, and 5+ consecutive spaces
   assert.equal(sanitizeTemplateParam('Hello\n\tworld     test'), 'Hello world    test');
+
+  // 5. Missing contact name falls back to "Dear" without duplicating "Dear Dear"
+  assert.deepEqual(resolveRecipientGreetingName(''), {
+    displayName: 'Dear',
+    hasCustomName: false,
+  });
+  assert.deepEqual(resolveRecipientGreetingName('  N/A '), {
+    displayName: 'Dear',
+    hasCustomName: false,
+  });
+  assert.deepEqual(resolveRecipientGreetingName('Aarav'), {
+    displayName: 'Aarav',
+    hasCustomName: true,
+  });
+  assert.equal(
+    resolveCampaignMessageTokens('Hello {{name}}, welcome!', {
+      recipientName: '',
+      phoneNumber: '919876543210',
+    }),
+    'Hello Dear, welcome!'
+  );
+  assert.equal(
+    resolveCampaignMessageTokens('Dear {{name}}, welcome!', {
+      recipientName: '',
+      phoneNumber: '919876543210',
+    }),
+    'Dear, welcome!'
+  );
+  assert.equal(
+    resolveCampaignMessageTokens('Dear {{name}}, welcome!', {
+      recipientName: 'Rohan',
+      phoneNumber: '919876543210',
+    }),
+    'Dear Rohan, welcome!'
+  );
 
   console.log('✅ All backend WhatsApp template dispatch tests passed.');
 };

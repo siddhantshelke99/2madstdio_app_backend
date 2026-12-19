@@ -13,6 +13,7 @@
     "db:migrate": "ts-node src/database/migrate.ts",
     "db:seed": "ts-node src/database/seed.ts",
     "db:setup": "ts-node src/database/migrate.ts && ts-node src/database/seed.ts",
+    "db:clean-test": "ts-node src/database/clean-test-data.ts",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [

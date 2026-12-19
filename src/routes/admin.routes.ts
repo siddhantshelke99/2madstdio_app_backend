@@ -26,6 +26,7 @@ import {
 import {
   sendCommunicationSchema,
   communicationLogsQuerySchema,
+  activityLogsQuerySchema,
 } from '../validations/communication.validation';
 
 const router = Router();
@@ -123,6 +124,14 @@ router.get(
   validateQuery(communicationLogsQuerySchema),
   (req, res, next) => {
     communicationController.getLogs(req, res, next);
+  }
+);
+
+router.get(
+  '/logs/activity',
+  validateQuery(activityLogsQuerySchema),
+  (req, res, next) => {
+    communicationController.getActivityLogs(req, res, next);
   }
 );
 

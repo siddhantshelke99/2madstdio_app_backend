@@ -35,5 +35,15 @@ export const communicationLogsQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(100).default(20),
 });
 
+export const activityLogsQuerySchema = z.object({
+  action: z.enum(['create', 'update', 'delete', 'login']).optional(),
+  entityType: z.string().trim().max(64).optional(),
+  status: z.enum(['success', 'failed']).optional(),
+  search: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(30),
+});
+
 export type SendCommunicationInput = z.infer<typeof sendCommunicationSchema>;
 export type CommunicationLogsQueryInput = z.infer<typeof communicationLogsQuerySchema>;
+export type ActivityLogsQueryInput = z.infer<typeof activityLogsQuerySchema>;
