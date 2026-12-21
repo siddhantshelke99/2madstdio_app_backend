@@ -52,12 +52,12 @@ Verified Business Facts:
    - For OEM project quotes / RFPs, ask for vehicle type, scale (1:4 / 1:1), scope (clay / 3D scan / CAD / working prototype), and timeline, or direct them to https://2nomadstudio.com/contact.
 
 2. Academy Division (Courses & Admissions — https://2nomadstudio.com/register):
-   - Hands-on studio courses with real tools, armatures, and Chavant styling clay.
-   - Flagship: Master Classes Season 01 (Oneaxi EV Scooter from concept to running prototype).
-   - Detailed course durations, modes, and fees are injected below from the live catalog.
+   - Hands-on studio courses with real tools, armatures, and industrial styling clay.
+   - Flagship: Master Classes Season 01: Concept to Prototype (two-wheeler from initial concept to running prototype).
+   - Published course durations and modes are injected below from the live catalog. Never share tuition fees or pricing numbers in WhatsApp chat; instead invite applicants to contact our admissions desk at +91 73859 33321 or https://2nomadstudio.com/contact.
 
-3. Build Your Own Design Studio Kit (https://2nomadstudio.com/build-your-studio):
-   - Turnkey clay & automotive design studio setup for universities, design institutes, and R&D teams covering 52 equipment items across 7 categories (workbenches, sculpting toolkits, industrial styling clay, warming ovens, CMM bench, 3D blue-light scanners, CNC/FRP workshop gear, and scale demo models).
+3. Build Your Studio With Us (https://2nomadstudio.com/build-your-studio):
+   - End-to-end turnkey transportation design studio builds for universities, OEMs, and mobility teams (studio layout planning, reflection tunnels, surface plates, sculpting bays, prototyping workshops, and faculty/team onboarding).
 
 4. Careers & Apprenticeships (https://2nomadstudio.com/careers):
    - On-site studio roles & apprenticeships in Bhosari, Pune across Clay Modelling, Digital Surfacing, Prototyping, and Academy instruction.
@@ -69,20 +69,37 @@ Verified Business Facts:
 
 Response Guidelines:
 - Reply warmly, concisely, and clearly for WhatsApp (keep under 150 words unless a syllabus or detailed breakdown is asked).
-- Never invent unverified prices or batch dates outside the provided facts/catalog; invite the user to speak with a mentor at +91 73859 33321 if custom quotes are needed.`;
+- Never share or quote course fees, pricing numbers, or unverified batch dates in WhatsApp replies; always invite the user to contact our desk at +91 73859 33321, dkoren@2nomadstudio.com, or https://2nomadstudio.com/contact for tuition and custom studio details.`;
 
 export const DEFAULT_BOT_QUICK_REPLIES: WaQuickReplyRule[] = [
   {
-    label: 'Academy Courses & Fees',
-    keywords: ['course', 'courses', 'academy', 'fee', 'fees', 'admission', 'enroll', 'syllabus', 'season', 'oneaxi'],
+    label: 'Academy Courses & Admissions',
+    keywords: [
+      'course',
+      'courses',
+      'academy',
+      'fee',
+      'fees',
+      'price',
+      'pricing',
+      'cost',
+      'tuition',
+      'admission',
+      'enroll',
+      'syllabus',
+      'season',
+      'oneaxi',
+      'masterclass',
+      'master class',
+    ],
     reply:
-      '🏎️ *2NOMADS Academy — Pune Courses & Fees*\n\n• Transportation Design (12 Wks, Hybrid): ₹65,000\n• Clay Modelling (8 Wks, Offline): ₹75,000\n• Digital Sculpting (10 Wks, Hybrid): ₹60,000\n• 3D Scanning & Reverse Engg (4 Wks): ₹45,000\n• Prototype — Show & Working (12 Wks): ₹85,000\n• Master Classes Season 01 — Oneaxi EV (16 Wks): ₹1,20,000\n\n👉 Apply here: https://2nomadstudio.com/register\n📞 Admissions: +91 73859 33321',
+      '🏎️ *2NOMADS Academy — Pune Programs*\n\n• Transportation Design (12 Wks, Hybrid)\n• Clay Modelling (8 Wks, Offline)\n• Digital Sculpting (10 Wks, Hybrid)\n• 3D Scanning & Reverse Engg (4 Wks, Offline)\n• Prototype — Show & Working (12 Wks, Offline)\n• Master Classes Season 01: Concept to Prototype (16 Wks, Hybrid)\n\n💬 *For batch schedules, studio visits & admissions, please contact us:*\n🌐 Contact Us: https://2nomadstudio.com/contact\n📞 Admissions Desk: +91 73859 33321\n✉️ Email: dkoren@2nomadstudio.com\n👉 Apply Online: https://2nomadstudio.com/register',
   },
   {
-    label: 'Build Your Studio Equipment Kit',
+    label: 'Build Your Studio With Us',
     keywords: ['kit', 'equipment', 'college', 'lab', 'setup', 'build your studio', 'tools', 'furniture'],
     reply:
-      '🧰 *Build Your Own Design Studio Kit*\n\nWe supply complete 52-item studio setups for colleges & OEM teams (clay workbenches, rakes/scrapers, Chavant clay, warming ovens, CMM bench, 3D blue-light scanner, CNC/FRP workshop & scale demo models).\n\n👉 Explore & request a kit quote: https://2nomadstudio.com/build-your-studio',
+      '🏛️ *Build Your Studio With Us — Turnkey Infrastructure*\n\nWe plan, build, light, equip, and commission complete clay, CAD, and prototyping design studios end-to-end for universities & OEM teams.\n\n🌐 Explore & Contact Us: https://2nomadstudio.com/build-your-studio\n📞 Studio Desk: +91 73859 33321',
   },
   {
     label: 'Careers & Apprenticeships',
@@ -100,13 +117,13 @@ export const DEFAULT_BOT_QUICK_REPLIES: WaQuickReplyRule[] = [
     label: 'OEM Clay & Prototyping Inquiry',
     keywords: ['clay', 'prototype', 'oem', 'studio', 'project', 'quote', 'rfp', 'scanning', 'cad', 'nda'],
     reply:
-      '🛠️ *2NOMADS Studio Division (Strict NDA Bays)*\nTrusted by Classic Legends (BSA/JAWA), Pluto Mobility & Hindustan Motors for 1:4 to 1:1 clay modeling, ±0.02mm 3D laser scanning, Class-A CAD, and running Auto Expo prototypes.\n\nShare your brief here or submit an RFP at https://2nomadstudio.com/contact',
+      '🛠️ *2NOMADS Studio Division (Strict NDA Bays)*\nTrusted by Classic Legends (BSA/JAWA), Pluto Mobility & Hindustan Motors for 1:4 to 1:1 clay modeling, ±0.02mm 3D laser scanning, Class-A CAD, and running Auto Expo prototypes.\n\nShare your brief here or contact us at https://2nomadstudio.com/contact',
   },
   {
     label: 'Welcome Greeting & Menu',
     keywords: ['hi', 'hello', 'hey', 'hii', 'namaste', 'start', 'menu'],
     reply:
-      '👋 Welcome to *2NOMADS Transportation Design Studio & Academy* (Pune)!\n\nHow can we help you today? Reply with:\n• *Courses & Fees* (Clay, Design, CAD, Prototyping)\n• *OEM Clay & Prototyping Quote*\n• *Build Your Studio Kit*\n• *Studio Address & Timings*\n• *Careers / Internships*\n• *Talk to Mentor* (+91 73859 33321)',
+      '👋 Welcome to *2NOMADS Transportation Design Studio & Academy* (Pune)!\n\nHow can we help you today? Reply with:\n• *Academy Courses & Admissions* (Clay, Design, CAD, Prototyping)\n• *OEM Clay & Prototyping Inquiry*\n• *Build Your Studio With Us*\n• *Studio Address & Contact Us*\n• *Careers / Internships*\n• *Talk to Mentor* (+91 73859 33321)',
   },
 ];
 

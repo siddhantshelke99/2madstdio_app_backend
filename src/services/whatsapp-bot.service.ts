@@ -160,11 +160,11 @@ export class WhatsAppBotService {
     const courseCatalogText = courses
       .map(
         (c) =>
-          `- ${c.title} (${c.duration}, Mode: ${c.mode}, Fee: INR ${Number(c.fee).toLocaleString('en-IN')}): ${c.description.slice(0, 220)}`
+          `- ${c.title} (${c.duration}, Mode: ${c.mode}): ${c.description.slice(0, 220)}`
       )
       .join('\n');
 
-    return `${basePrompt}\n\nLive Published Academy Courses:\n${courseCatalogText}`;
+    return `${basePrompt}\n\nLive Published Academy Courses (never quote fees or pricing in chat; invite users to contact +91 73859 33321 or https://2nomadstudio.com/contact):\n${courseCatalogText}`;
   }
 
   private matchesKeyword(normalizedText: string, keyword: string): boolean {

@@ -6,6 +6,10 @@ import {
   sanitizeTemplateParam,
 } from '../services/whatsapp.service';
 import {
+  DEFAULT_BOT_QUICK_REPLIES,
+  DEFAULT_BOT_SYSTEM_PROMPT,
+} from '../models/WhatsAppBotConfig';
+import {
   resolveCampaignMessageTokens,
   resolveRecipientGreetingName,
 } from '../services/whatsapp-campaign.service';
@@ -148,7 +152,25 @@ const run = () => {
     'Dear Rohan, welcome!'
   );
 
-  console.log('✅ All backend WhatsApp template dispatch tests passed.');
+  // 6. WhatsApp bot default auto-replies & prompt must never expose fee pricing
+  assert.ok(!/₹|\bINR\b|65,000|75,000|60,000|45,000|85,000|1,20,000/i.test(DEFAULT_BOT_SYSTEM_PROMPT));
+  assert.ok(DEFAULT_BOT_SYSTEM_PROMPT.includes('https://2nomadstudio.com/contact'));
+  for (const rule of DEFAULT_BOT_QUICK_REPLIES) {
+    assert.ok(
+      !/₹|\bINR\b|65,000|75,000|60,000|45,000|85,000|1,20,000|Courses & Fees/i.test(
+        `${rule.label ?? ''} ${rule.reply}`
+      ),
+      `Unexpected fee/pricing text in quick reply "${rule.label}"`
+    );
+  }
+  const coursesRule = DEFAULT_BOT_QUICK_REPLIES.find((r) =>
+    r.keywords.includes('course')
+  );
+  assert.ok(coursesRule, 'Expected default courses quick reply rule');
+  assert.ok(coursesRule.reply.includes('https://2nomadstudio.com/contact'));
+  assert.ok(coursesRule.reply.includes('+91 73859 33321'));
+
+  console.log('✅ All backend WhatsApp template & auto-reply tests passed.');
 };
 
 run();
