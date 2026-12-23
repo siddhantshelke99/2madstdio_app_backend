@@ -367,10 +367,14 @@ export class WhatsAppService {
       const data: any = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        const errorMsg =
+        const rawCode = data?.error?.code ? String(data.error.code).trim() : '';
+        const rawMsg = String(
           data?.error?.error_user_msg ||
-          data?.error?.message ||
-          `HTTP ${response.status} from Meta WhatsApp API`;
+            data?.error?.message ||
+            `HTTP ${response.status} from Meta WhatsApp API`
+        ).trim();
+        const errorMsg =
+          rawCode && !rawMsg.includes(`#${rawCode}`) ? `(#${rawCode}) ${rawMsg}` : rawMsg;
         return { ok: false, status: response.status, data, error: errorMsg };
       }
 

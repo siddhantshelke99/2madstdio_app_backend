@@ -5,6 +5,27 @@ import { whatsappBotService } from '../services/whatsapp-bot.service';
 import { whatsappCampaignService } from '../services/whatsapp-campaign.service';
 import { WaMessageType } from '../models/WhatsAppMessage';
 
+export function formatWebhookStatusError(firstErr: any): string | null {
+  if (!firstErr) return null;
+  const rawCode = firstErr?.code ? String(firstErr.code).trim() : '';
+  const codePrefix = rawCode ? `(#${rawCode}) ` : '';
+  const base = String(firstErr?.message || firstErr?.title || '').trim();
+  const detail = String(firstErr?.error_data?.details || '').trim();
+
+  if (!base) {
+    return rawCode ? `(#${rawCode}) Delivery failed` : null;
+  }
+
+  const combined =
+    detail && !base.toLowerCase().includes(detail.toLowerCase())
+      ? `${base} — ${detail}`
+      : base;
+
+  return rawCode && !combined.includes(`#${rawCode}`)
+    ? `${codePrefix}${combined}`
+    : combined;
+}
+
 export class WebhookController {
   private safeCompare(a: string, b: string): boolean {
     const bufA = Buffer.from(a);
@@ -156,12 +177,13 @@ export class WebhookController {
         if (Array.isArray(value.statuses)) {
           for (const statusUpdate of value.statuses) {
             const firstErr = Array.isArray(statusUpdate?.errors) ? statusUpdate.errors[0] : null;
-            const errMsg = firstErr?.message || firstErr?.title || null;
+            const errMsg = formatWebhookStatusError(firstErr);
 
             console.log('📬 [WhatsAppWebhook] Status update:', {
               id: statusUpdate.id,
               status: statusUpdate.status,
               recipientId: statusUpdate.recipient_id,
+              code: firstErr?.code || null,
               error: errMsg,
             });
 

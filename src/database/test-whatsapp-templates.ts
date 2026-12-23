@@ -5,6 +5,7 @@ import {
   MetaTemplateRecord,
   sanitizeTemplateParam,
 } from '../services/whatsapp.service';
+import { formatWebhookStatusError } from '../controllers/webhook.controller';
 import {
   DEFAULT_BOT_QUICK_REPLIES,
   DEFAULT_BOT_SYSTEM_PROMPT,
@@ -169,6 +170,30 @@ const run = () => {
   assert.ok(coursesRule, 'Expected default courses quick reply rule');
   assert.ok(coursesRule.reply.includes('https://2nomadstudio.com/contact'));
   assert.ok(coursesRule.reply.includes('+91 73859 33321'));
+
+  // 7. Webhook status errors preserve Meta code & non-duplicate details
+  assert.equal(formatWebhookStatusError(null), null);
+  assert.equal(
+    formatWebhookStatusError({
+      code: 131049,
+      title: 'This message was not delivered to maintain healthy ecosystem engagement.',
+      message: 'This message was not delivered to maintain healthy ecosystem engagement.',
+      error_data: {
+        details: 'This message was not delivered to maintain healthy ecosystem engagement.',
+      },
+    }),
+    '(#131049) This message was not delivered to maintain healthy ecosystem engagement.'
+  );
+  assert.equal(
+    formatWebhookStatusError({
+      code: 131047,
+      title: 'Re-engagement message',
+      error_data: {
+        details: 'More than 24 hours have passed since the customer last replied.',
+      },
+    }),
+    '(#131047) Re-engagement message — More than 24 hours have passed since the customer last replied.'
+  );
 
   console.log('✅ All backend WhatsApp template & auto-reply tests passed.');
 };
