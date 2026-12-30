@@ -38,6 +38,9 @@ export const createApp = (): Application => {
     app.use(morgan(env.NODE_ENV === 'development' ? 'dev' : 'combined'));
   }
 
+  // Allow larger payloads specifically for WhatsApp media uploads
+  app.use('/api/v1/admin/whatsapp/media/upload', express.json({ limit: '24mb' }));
+
   // Body parsing (capture rawBody for Meta webhook signature verification)
   app.use(
     express.json({

@@ -6,6 +6,8 @@ import {
   WaQuickReplyRule,
 } from '../models/WhatsAppBotConfig';
 import { WhatsAppMessage } from '../models/WhatsAppMessage';
+import { whatsappContactsService } from './whatsapp-contacts.service';
+import { isOptOutMessage } from './whatsapp-followup.rules';
 import { whatsappService } from './whatsapp.service';
 
 export interface PublicBotConfig {
@@ -421,6 +423,11 @@ export class WhatsAppBotService {
       metadata: msg.rawPayload || {},
       timestamp: msg.timestamp || new Date(),
     });
+
+    if (isOptOutMessage(msg.body)) {
+      await whatsappContactsService.upsertContact({ phoneNumber: normalizedPhone, optedOut: true });
+      return;
+    }
 
     const config = await this.getOrCreateConfig();
     if (!config.isEnabled) return;

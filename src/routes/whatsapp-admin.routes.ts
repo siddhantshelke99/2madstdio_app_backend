@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { whatsappAdminController } from '../controllers/whatsapp-admin.controller';
 import { validateBody } from '../middlewares/validation.middleware';
 import {
@@ -9,6 +9,10 @@ import {
   sendConversationReplySchema,
   testBotReplySchema,
   updateBotConfigSchema,
+  uploadWhatsAppMediaSchema,
+  upsertWhatsAppContactSchema,
+  updateAutomationRuleSchema,
+  createWhatsAppFormSchema,
 } from '../validations/whatsapp-admin.validation';
 
 const router = Router();
@@ -44,6 +48,12 @@ router.post('/campaigns/:id/launch', (req, res, next) =>
 );
 
 // 2-Way Live Inbox
+router.post(
+  '/media/upload',
+  express.json({ limit: '24mb' }),
+  validateBody(uploadWhatsAppMediaSchema),
+  (req, res, next) => whatsappAdminController.uploadMedia(req, res, next)
+);
 router.get('/conversations', (req, res, next) =>
   whatsappAdminController.listConversations(req, res, next)
 );
@@ -58,6 +68,31 @@ router.post(
 router.patch('/conversations/:phone/ai-pause', (req, res, next) =>
   whatsappAdminController.toggleConversationAiPause(req, res, next)
 );
+
+// Contacts directory
+router.get('/contacts', (req, res, next) => whatsappAdminController.listContacts(req, res, next));
+router.put('/contacts/:phone', validateBody(upsertWhatsAppContactSchema), (req, res, next) =>
+  whatsappAdminController.upsertContact(req, res, next)
+);
+
+// Event-driven Automations
+router.get('/automations', (req, res, next) => whatsappAdminController.listAutomations(req, res, next));
+router.put('/automations/:eventKey', validateBody(updateAutomationRuleSchema), (req, res, next) =>
+  whatsappAdminController.updateAutomation(req, res, next)
+);
+
+// Forms & WhatsApp Flows
+router.get('/forms', (req, res, next) => whatsappAdminController.listForms(req, res, next));
+router.post('/forms', validateBody(createWhatsAppFormSchema), (req, res, next) =>
+  whatsappAdminController.createForm(req, res, next)
+);
+router.put('/forms/:id', (req, res, next) => whatsappAdminController.updateForm(req, res, next));
+router.get('/forms/:id/submissions', (req, res, next) =>
+  whatsappAdminController.listFormSubmissions(req, res, next)
+);
+
+// Reports & Analytics
+router.get('/reports', (req, res, next) => whatsappAdminController.getReports(req, res, next));
 
 // AI Chatbot Configuration & Simulator
 router.get('/bot-config', (req, res, next) =>

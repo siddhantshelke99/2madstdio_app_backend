@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import { authRoutes } from './auth.routes';
 import { courseRoutes } from './course.routes';
@@ -28,5 +30,22 @@ router.use('/admin', adminRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/communications', communicationRoutes);
 router.use('/webhooks', webhookRoutes);
+
+// Public read-only WhatsApp media preview/download route (UUID-named files)
+router.get('/whatsapp-media/:filename', (req, res) => {
+  const filename = path.basename(req.params.filename || '');
+  if (!/^[a-zA-Z0-9._-]+$/.test(filename)) {
+    res.status(400).json({ success: false, message: 'Invalid filename' });
+    return;
+  }
+  const filePath = path.resolve(process.cwd(), 'uploads', 'whatsapp', filename);
+  if (!fs.existsSync(filePath)) {
+    res.status(404).json({ success: false, message: 'Media not found' });
+    return;
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'public, max-age=31536000');
+  res.sendFile(filePath);
+});
 
 export const apiV1Routes = router;

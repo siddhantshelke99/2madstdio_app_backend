@@ -18,6 +18,8 @@ import { WhatsAppMessage } from '../models/WhatsAppMessage';
 import { BadRequestError, NotFoundError } from '../utils/errors';
 import { whatsappBotService } from './whatsapp-bot.service';
 import { whatsappService } from './whatsapp.service';
+import { whatsappContactsService } from './whatsapp-contacts.service';
+import { whatsappFormsService } from './whatsapp-forms.service';
 
 export interface CustomRecipientInput {
   name?: string | null;
@@ -55,6 +57,7 @@ export interface CreateCampaignInput extends AudiencePreviewInput {
   headerImageUrl?: string;
   messageBody?: string;
   launchNow?: boolean;
+  scheduledAt?: string | null;
 }
 
 const STATUS_RANK: Record<string, number> = {
@@ -251,7 +254,8 @@ export class WhatsAppCampaignService {
       }
     }
 
-    const recipients = Array.from(byPhone.values());
+    const optedOutSet = await whatsappContactsService.getOptedOutSet();
+    const recipients = Array.from(byPhone.values()).filter((r) => !optedOutSet.has(r.phoneNumber));
     return { total: recipients.length, recipients };
   }
 
@@ -279,7 +283,10 @@ export class WhatsAppCampaignService {
       throw new BadRequestError('No valid WhatsApp phone numbers matched the selected audience');
     }
 
-    const launchNow = input.launchNow !== false;
+    const scheduledDate = input.scheduledAt ? new Date(input.scheduledAt) : null;
+    const isScheduledFuture =
+      Boolean(scheduledDate && !Number.isNaN(scheduledDate.getTime()) && scheduledDate.getTime() > Date.now());
+    const launchNow = isScheduledFuture ? false : input.launchNow !== false;
 
     const campaign = await sequelize.transaction(async (t) => {
       const created = await WhatsAppCampaign.create(
@@ -290,6 +297,7 @@ export class WhatsAppCampaignService {
           audienceFilters: {
             ...(input.audienceFilters || {}),
             ...(input.headerImageUrl ? { headerImageUrl: input.headerImageUrl } : {}),
+            ...(isScheduledFuture && scheduledDate ? { scheduledAt: scheduledDate.toISOString() } : {}),
           },
           messageMode: input.messageMode,
           templateName: input.templateName || null,
@@ -698,19 +706,42 @@ export class WhatsAppCampaignService {
   async sendConversationMessage(
     rawPhone: string,
     input: {
-      mode: 'text' | 'template';
+      mode: 'text' | 'template' | 'media' | 'buttons' | 'list' | 'link_button' | 'location' | 'contact_card' | 'form';
       message?: string;
       templateName?: string;
       languageCode?: string;
       templateParams?: string[];
       headerImageUrl?: string;
       contactName?: string;
+      mediaType?: 'image' | 'video' | 'audio' | 'document';
+      mediaId?: string;
+      mediaUrl?: string;
+      fileName?: string;
+      headerText?: string;
+      footerText?: string;
+      buttons?: Array<{ id?: string; title: string }>;
+      listButtonText?: string;
+      listSectionTitle?: string;
+      listRows?: Array<{ id?: string; title: string; description?: string }>;
+      linkButtonText?: string;
+      linkUrl?: string;
+      latitude?: number;
+      longitude?: number;
+      locationName?: string;
+      locationAddress?: string;
+      contactCardName?: string;
+      contactCardPhone?: string;
+      contactCardEmail?: string;
+      contactCardOrg?: string;
+      formId?: string;
     }
   ): Promise<WhatsAppMessage> {
     const phone = whatsappService.normalizePhoneNumber(rawPhone);
 
     let sendRes;
     let bodyText = '';
+    let dbMessageType: 'text' | 'template' | 'image' | 'document' | 'interactive' = 'text';
+    let metadata: Record<string, any> = {};
 
     if (input.mode === 'template') {
       if (!input.templateName) {
@@ -724,7 +755,186 @@ export class WhatsAppCampaignService {
         input.languageCode || 'en',
         { headerImageUrl: input.headerImageUrl }
       );
+      dbMessageType = 'template';
       bodyText = `[Template: ${input.templateName}] ${params.join(' | ')}`.trim();
+      metadata = input.headerImageUrl ? { headerImageUrl: input.headerImageUrl } : {};
+    } else if (input.mode === 'media') {
+      const mediaType = input.mediaType || 'image';
+      if (!input.mediaId && !input.mediaUrl) {
+        throw new BadRequestError('mediaId or mediaUrl is required for media messages');
+      }
+      const caption = input.message?.trim() || undefined;
+      sendRes = await whatsappService.sendMediaMessage(phone, {
+        mediaType,
+        mediaId: input.mediaId,
+        link: input.mediaId ? undefined : input.mediaUrl,
+        caption,
+        filename: input.fileName,
+      });
+      dbMessageType = mediaType === 'image' ? 'image' : 'document';
+      bodyText = caption || `[${mediaType.toUpperCase()}] ${input.fileName || ''}`.trim();
+      metadata = {
+        mediaType,
+        mediaId: input.mediaId || null,
+        mediaUrl: input.mediaUrl || null,
+        fileName: input.fileName || null,
+      };
+    } else if (input.mode === 'buttons') {
+      const body = input.message?.trim();
+      const buttons = (input.buttons || []).filter((b) => b.title?.trim());
+      if (!body || buttons.length === 0) {
+        throw new BadRequestError('message and at least 1 button are required');
+      }
+      const normalizedButtons = buttons.slice(0, 3).map((b, i) => ({
+        id: b.id?.trim() || `btn_${i + 1}`,
+        title: b.title.trim(),
+      }));
+      sendRes = await whatsappService.sendInteractiveButtonsMessage(phone, {
+        body,
+        buttons: normalizedButtons,
+        headerText: input.headerText,
+        footerText: input.footerText,
+      });
+      dbMessageType = 'interactive';
+      bodyText = body;
+      metadata = {
+        interactiveType: 'buttons',
+        headerText: input.headerText || null,
+        footerText: input.footerText || null,
+        buttons: normalizedButtons,
+      };
+    } else if (input.mode === 'list') {
+      const body = input.message?.trim();
+      const rows = (input.listRows || []).filter((r) => r.title?.trim());
+      if (!body || rows.length === 0) {
+        throw new BadRequestError('message and at least 1 list row are required');
+      }
+      const normalizedRows = rows.slice(0, 10).map((r, i) => ({
+        id: r.id?.trim() || `row_${i + 1}`,
+        title: r.title.trim(),
+        description: r.description?.trim() || undefined,
+      }));
+      const buttonText = input.listButtonText?.trim() || 'View Options';
+      sendRes = await whatsappService.sendInteractiveListMessage(phone, {
+        body,
+        buttonText,
+        sections: [{ title: input.listSectionTitle?.trim() || 'Options', rows: normalizedRows }],
+        headerText: input.headerText,
+        footerText: input.footerText,
+      });
+      dbMessageType = 'interactive';
+      bodyText = body;
+      metadata = {
+        interactiveType: 'list',
+        buttonText,
+        headerText: input.headerText || null,
+        footerText: input.footerText || null,
+        rows: normalizedRows,
+      };
+    } else if (input.mode === 'link_button') {
+      const body = input.message?.trim();
+      const displayText = input.linkButtonText?.trim();
+      const url = input.linkUrl?.trim();
+      if (!body || !displayText || !url) {
+        throw new BadRequestError('message, linkButtonText, and linkUrl are required');
+      }
+      sendRes = await whatsappService.sendInteractiveCtaUrlMessage(phone, {
+        body,
+        displayText,
+        url,
+        headerText: input.headerText,
+        footerText: input.footerText,
+      });
+      dbMessageType = 'interactive';
+      bodyText = body;
+      metadata = {
+        interactiveType: 'link_button',
+        displayText,
+        url,
+        headerText: input.headerText || null,
+        footerText: input.footerText || null,
+      };
+    } else if (input.mode === 'location') {
+      if (input.latitude === undefined || input.longitude === undefined) {
+        throw new BadRequestError('latitude and longitude are required');
+      }
+      sendRes = await whatsappService.sendLocationMessage(phone, {
+        latitude: input.latitude,
+        longitude: input.longitude,
+        name: input.locationName,
+        address: input.locationAddress,
+      });
+      dbMessageType = 'interactive';
+      bodyText = `📍 ${input.locationName || 'Location'}${input.locationAddress ? ` — ${input.locationAddress}` : ''}`;
+      metadata = {
+        interactiveType: 'location',
+        latitude: input.latitude,
+        longitude: input.longitude,
+        name: input.locationName || null,
+        address: input.locationAddress || null,
+      };
+    } else if (input.mode === 'contact_card') {
+      const name = input.contactCardName?.trim();
+      const cardPhone = input.contactCardPhone?.trim();
+      if (!name || !cardPhone) {
+        throw new BadRequestError('contactCardName and contactCardPhone are required');
+      }
+      sendRes = await whatsappService.sendContactsMessage(phone, {
+        contacts: [
+          {
+            name: { formatted_name: name, first_name: name.split(' ')[0] || name },
+            phones: [{ phone: cardPhone, type: 'WORK' }],
+            ...(input.contactCardEmail ? { emails: [{ email: input.contactCardEmail, type: 'WORK' }] } : {}),
+            ...(input.contactCardOrg ? { org: { company: input.contactCardOrg } } : {}),
+          },
+        ],
+      });
+      dbMessageType = 'interactive';
+      bodyText = `👤 ${name} (${cardPhone})`;
+      metadata = {
+        interactiveType: 'contact_card',
+        name,
+        phone: cardPhone,
+        email: input.contactCardEmail || null,
+        org: input.contactCardOrg || null,
+      };
+    } else if (input.mode === 'form') {
+      if (!input.formId) {
+        throw new BadRequestError('formId is required for form messages');
+      }
+      const form = await whatsappFormsService.getFormById(input.formId);
+      if (!form) {
+        throw new BadRequestError('Selected WhatsApp form was not found');
+      }
+      const body = input.message?.trim() || `${form.title}: ${form.description}`;
+      const flowToken = `${form.id}:${phone}:${Date.now()}`;
+      if (form.metaFlowId) {
+        sendRes = await whatsappService.sendInteractiveFlowMessage(phone, {
+          flowId: form.metaFlowId,
+          flowCta: form.ctaText || 'Open Form',
+          body,
+          flowToken,
+        });
+      } else {
+        const fallbackUrl =
+          form.targetType === 'registration'
+            ? 'https://2nomadstudio.com/register'
+            : 'https://2nomadstudio.com/contact';
+        sendRes = await whatsappService.sendInteractiveCtaUrlMessage(phone, {
+          body,
+          displayText: (form.ctaText || 'Open Form').slice(0, 20),
+          url: fallbackUrl,
+        });
+      }
+      dbMessageType = 'interactive';
+      bodyText = body;
+      metadata = {
+        interactiveType: 'form',
+        formId: form.id,
+        formTitle: form.title,
+        ctaText: form.ctaText,
+        metaFlowId: form.metaFlowId || null,
+      };
     } else {
       if (!input.message || !input.message.trim()) {
         throw new BadRequestError('message text is required');
@@ -738,13 +948,13 @@ export class WhatsAppCampaignService {
       phoneNumber: phone,
       contactName: input.contactName || null,
       direction: 'outbound',
-      messageType: input.mode,
+      messageType: dbMessageType,
       body: bodyText,
       templateName: input.templateName || null,
       isAiGenerated: false,
       status: sendRes.success ? 'sent' : 'failed',
       errorMessage: sendRes.error || null,
-      metadata: input.headerImageUrl ? { headerImageUrl: input.headerImageUrl } : {},
+      metadata,
       timestamp: new Date(),
     });
 
@@ -790,6 +1000,33 @@ export class WhatsAppCampaignService {
       readCampaignCount,
     };
   }
+
+  async processScheduledCampaigns(): Promise<void> {
+    try {
+      const drafts = await WhatsAppCampaign.findAll({
+        where: { status: 'draft' },
+        limit: 20,
+      });
+      const now = Date.now();
+      for (const camp of drafts) {
+        const scheduledAt = camp.audienceFilters?.scheduledAt;
+        if (!scheduledAt) continue;
+        const dueMs = new Date(scheduledAt).getTime();
+        if (!Number.isNaN(dueMs) && dueMs <= now) {
+          await this.launchOrRetryCampaign(camp.id);
+        }
+      }
+    } catch (err) {
+      console.error('[WhatsAppCampaignService] Scheduled runner error:', err);
+    }
+  }
 }
 
 export const whatsappCampaignService = new WhatsAppCampaignService();
+
+if (process.env.NODE_ENV !== 'test') {
+  const timer = setInterval(() => {
+    void whatsappCampaignService.processScheduledCampaigns();
+  }, 30000);
+  timer.unref?.();
+}

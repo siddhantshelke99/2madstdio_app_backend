@@ -2,6 +2,7 @@ import { communicationLogRepository, CommunicationLogFilterOptions } from '../re
 import { studentRepository } from '../repositories/student.repository';
 import { inquiryRepository } from '../repositories/inquiry.repository';
 import { emailService } from './email.service';
+import { whatsappAutomationService } from './whatsapp-automation.service';
 import { whatsappService } from './whatsapp.service';
 import { WhatsAppMessage } from '../models/WhatsAppMessage';
 import { CommunicationLog } from '../models/CommunicationLog';
@@ -137,6 +138,14 @@ export class CommunicationService {
    * Asynchronously trigger automated Admin & Submitter alerts for contact inquiries
    */
   async triggerInquiryCommunications(inquiry: Inquiry): Promise<void> {
+    await whatsappAutomationService.triggerEvent('new_inquiry_ack', {
+      phone: inquiry.phone,
+      name: inquiry.name,
+      vars: {
+        course: inquiry.type === 'studio_project' ? 'our studio services' : 'our academy courses',
+      },
+    });
+
     try {
       // 1. Admin Alert Email
       const adminHtml = emailService.renderAdminAlertNotification({

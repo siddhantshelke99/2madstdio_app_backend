@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { env } from '../config/env';
 import { whatsappBotService } from '../services/whatsapp-bot.service';
+import { whatsappFormsService } from '../services/whatsapp-forms.service';
 import { whatsappCampaignService } from '../services/whatsapp-campaign.service';
 import { WaMessageType } from '../models/WhatsAppMessage';
 
@@ -55,6 +56,13 @@ export class WebhookController {
       return { type: 'interactive', body: message?.button?.text || '[Quick Reply]' };
     }
     if (rawType === 'interactive') {
+      if (message?.interactive?.type === 'nfm_reply') {
+        const rawJson = message?.interactive?.nfm_reply?.response_json || '{}';
+        return {
+          type: 'interactive',
+          body: `[Form Submission] ${rawJson}`,
+        };
+      }
       const interactiveBody =
         message?.interactive?.button_reply?.title ||
         message?.interactive?.list_reply?.title ||
@@ -147,6 +155,20 @@ export class WebhookController {
 
             const extracted = this.extractIncomingText(message);
             if (!extracted.body) continue;
+
+            if (message?.type === 'interactive' && message?.interactive?.type === 'nfm_reply') {
+              try {
+                const parsedPayload = JSON.parse(message?.interactive?.nfm_reply?.response_json || '{}');
+                await whatsappFormsService.recordWebhookSubmission({
+                  phoneNumber: from,
+                  contactName: contactNameMap.get(from) || null,
+                  flowToken: parsedPayload?.flow_token || null,
+                  payload: parsedPayload,
+                });
+              } catch (err) {
+                console.error('⚠️ [WhatsAppWebhook] Failed to record nfm_reply submission:', err);
+              }
+            }
 
             const contactName =
               contactNameMap.get(from) || contacts?.[0]?.profile?.name || undefined;

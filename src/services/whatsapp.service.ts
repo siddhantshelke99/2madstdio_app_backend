@@ -333,9 +333,28 @@ export class WhatsAppService {
 
   private detectImageMimeType(filePath: string): string {
     const ext = path.extname(filePath).toLowerCase();
-    if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
-    if (ext === '.webp') return 'image/webp';
-    return 'image/png';
+    const mimeMap: Record<string, string> = {
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.png': 'image/png',
+      '.pdf': 'application/pdf',
+      '.mp4': 'video/mp4',
+      '.3gp': 'video/3gpp',
+      '.mp3': 'audio/mpeg',
+      '.ogg': 'audio/ogg',
+      '.aac': 'audio/aac',
+      '.m4a': 'audio/mp4',
+      '.amr': 'audio/amr',
+      '.doc': 'application/msword',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.xls': 'application/vnd.ms-excel',
+      '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      '.ppt': 'application/vnd.ms-powerpoint',
+      '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      '.txt': 'text/plain',
+    };
+    return mimeMap[ext] || 'application/octet-stream';
   }
 
   /**
@@ -430,6 +449,269 @@ export class WhatsAppService {
       success: true,
       messageId: result.data?.messages?.[0]?.id,
     };
+  }
+
+  /**
+   * Shared helper to dispatch a WhatsApp Cloud API message payload (with mock mode support).
+   */
+  private async dispatchMetaMessage(
+    to: string,
+    payload: Record<string, any>,
+    mockSummary: string
+  ): Promise<SendWhatsAppResult> {
+    const formattedPhone = this.formatPhoneNumber(to);
+
+    if (this.isMockMode()) {
+      const mockId = `mock_wamid_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+      console.log('\n-----------------------------------------------------------');
+      console.log(`💬 [WhatsAppService:MOCK] ${mockSummary}`);
+      console.log(`   To:       +${formattedPhone}`);
+      console.log(`   WAMID:    ${mockId}`);
+      console.log('-----------------------------------------------------------');
+      return { success: true, messageId: mockId };
+    }
+
+    const result = await this.callMetaGraphApi(`${env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+      method: 'POST',
+      body: {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: formattedPhone,
+        ...payload,
+      },
+    });
+
+    if (!result.ok) {
+      console.error('❌ [WhatsAppService] Error response from Meta Cloud API:', result.data || result.error);
+      return { success: false, error: result.error };
+    }
+
+    return {
+      success: true,
+      messageId: result.data?.messages?.[0]?.id,
+    };
+  }
+
+  /**
+   * Send an image, video, audio, or document message (valid within 24h customer care window).
+   */
+  async sendMediaMessage(
+    to: string,
+    opts: {
+      mediaType: 'image' | 'video' | 'audio' | 'document';
+      mediaId?: string;
+      link?: string;
+      caption?: string;
+      filename?: string;
+    }
+  ): Promise<SendWhatsAppResult> {
+    const mediaPayload: Record<string, any> = opts.mediaId
+      ? { id: opts.mediaId }
+      : { link: opts.link };
+
+    if (opts.caption && (opts.mediaType === 'image' || opts.mediaType === 'video' || opts.mediaType === 'document')) {
+      mediaPayload.caption = opts.caption;
+    }
+    if (opts.filename && opts.mediaType === 'document') {
+      mediaPayload.filename = opts.filename;
+    }
+
+    return this.dispatchMetaMessage(
+      to,
+      { type: opts.mediaType, [opts.mediaType]: mediaPayload },
+      `Media (${opts.mediaType}) ${opts.filename || opts.link || opts.mediaId || ''}`
+    );
+  }
+
+  /**
+   * Send an interactive quick-reply buttons message (1 to 3 buttons, max 20 chars per title).
+   */
+  async sendInteractiveButtonsMessage(
+    to: string,
+    opts: {
+      body: string;
+      buttons: Array<{ id: string; title: string }>;
+      headerText?: string;
+      footerText?: string;
+    }
+  ): Promise<SendWhatsAppResult> {
+    const interactive: Record<string, any> = {
+      type: 'button',
+      body: { text: opts.body },
+      action: {
+        buttons: opts.buttons.slice(0, 3).map((b, idx) => ({
+          type: 'reply',
+          reply: {
+            id: (b.id || `btn_${idx + 1}`).slice(0, 256),
+            title: b.title.slice(0, 20),
+          },
+        })),
+      },
+    };
+    if (opts.headerText) interactive.header = { type: 'text', text: opts.headerText.slice(0, 60) };
+    if (opts.footerText) interactive.footer = { text: opts.footerText.slice(0, 60) };
+
+    return this.dispatchMetaMessage(
+      to,
+      { type: 'interactive', interactive },
+      `Interactive Buttons (${opts.buttons.length}): ${opts.body.slice(0, 60)}`
+    );
+  }
+
+  /**
+   * Send an interactive list menu message (up to 10 rows).
+   */
+  async sendInteractiveListMessage(
+    to: string,
+    opts: {
+      body: string;
+      buttonText: string;
+      sections: Array<{
+        title?: string;
+        rows: Array<{ id: string; title: string; description?: string }>;
+      }>;
+      headerText?: string;
+      footerText?: string;
+    }
+  ): Promise<SendWhatsAppResult> {
+    const interactive: Record<string, any> = {
+      type: 'list',
+      body: { text: opts.body },
+      action: {
+        button: (opts.buttonText || 'View Options').slice(0, 20),
+        sections: opts.sections.map((s) => ({
+          ...(s.title ? { title: s.title.slice(0, 24) } : {}),
+          rows: s.rows.slice(0, 10).map((r, idx) => ({
+            id: (r.id || `row_${idx + 1}`).slice(0, 200),
+            title: r.title.slice(0, 24),
+            ...(r.description ? { description: r.description.slice(0, 72) } : {}),
+          })),
+        })),
+      },
+    };
+    if (opts.headerText) interactive.header = { type: 'text', text: opts.headerText.slice(0, 60) };
+    if (opts.footerText) interactive.footer = { text: opts.footerText.slice(0, 60) };
+
+    return this.dispatchMetaMessage(
+      to,
+      { type: 'interactive', interactive },
+      `Interactive List: ${opts.body.slice(0, 60)}`
+    );
+  }
+
+  /**
+   * Send an interactive CTA URL button message.
+   */
+  async sendInteractiveCtaUrlMessage(
+    to: string,
+    opts: {
+      body: string;
+      displayText: string;
+      url: string;
+      headerText?: string;
+      footerText?: string;
+    }
+  ): Promise<SendWhatsAppResult> {
+    const interactive: Record<string, any> = {
+      type: 'cta_url',
+      body: { text: opts.body },
+      action: {
+        name: 'cta_url',
+        parameters: {
+          display_text: opts.displayText.slice(0, 20),
+          url: opts.url,
+        },
+      },
+    };
+    if (opts.headerText) interactive.header = { type: 'text', text: opts.headerText.slice(0, 60) };
+    if (opts.footerText) interactive.footer = { text: opts.footerText.slice(0, 60) };
+
+    return this.dispatchMetaMessage(
+      to,
+      { type: 'interactive', interactive },
+      `Interactive CTA URL (${opts.displayText} -> ${opts.url})`
+    );
+  }
+
+  /**
+   * Send a location pin message.
+   */
+  async sendLocationMessage(
+    to: string,
+    opts: { latitude: number; longitude: number; name?: string; address?: string }
+  ): Promise<SendWhatsAppResult> {
+    return this.dispatchMetaMessage(
+      to,
+      {
+        type: 'location',
+        location: {
+          latitude: opts.latitude,
+          longitude: opts.longitude,
+          ...(opts.name ? { name: opts.name } : {}),
+          ...(opts.address ? { address: opts.address } : {}),
+        },
+      },
+      `Location: ${opts.name || `${opts.latitude},${opts.longitude}`}`
+    );
+  }
+
+  /**
+   * Send a contact card (vCard) message.
+   */
+  async sendContactsMessage(
+    to: string,
+    opts: {
+      contacts: Array<{
+        name: { formatted_name: string; first_name?: string; last_name?: string };
+        phones?: Array<{ phone: string; type?: string }>;
+        emails?: Array<{ email: string; type?: string }>;
+        org?: { company?: string; title?: string };
+      }>;
+    }
+  ): Promise<SendWhatsAppResult> {
+    return this.dispatchMetaMessage(
+      to,
+      { type: 'contacts', contacts: opts.contacts },
+      `Contact Card: ${opts.contacts[0]?.name?.formatted_name || 'Contact'}`
+    );
+  }
+
+  /**
+   * Send a Meta WhatsApp Flow (in-chat form) message.
+   */
+  async sendInteractiveFlowMessage(
+    to: string,
+    opts: {
+      flowId: string;
+      flowCta: string;
+      body: string;
+      flowToken?: string;
+      headerText?: string;
+      footerText?: string;
+    }
+  ): Promise<SendWhatsAppResult> {
+    const interactive: Record<string, any> = {
+      type: 'flow',
+      body: { text: opts.body },
+      action: {
+        name: 'flow',
+        parameters: {
+          flow_message_version: '3',
+          flow_token: opts.flowToken || `flow_${Date.now()}`,
+          flow_id: opts.flowId,
+          flow_cta: (opts.flowCta || 'Open Form').slice(0, 20),
+          flow_action: 'navigate',
+        },
+      },
+    };
+    if (opts.headerText) interactive.header = { type: 'text', text: opts.headerText.slice(0, 60) };
+    if (opts.footerText) interactive.footer = { text: opts.footerText.slice(0, 60) };
+
+    return this.dispatchMetaMessage(
+      to,
+      { type: 'interactive', interactive },
+      `WhatsApp Flow (${opts.flowId}): ${opts.body.slice(0, 50)}`
+    );
   }
 
   /**
